@@ -292,7 +292,7 @@ function onTilt(e){
   var a=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(window.orientation||0), raw;
   if (a===90) raw=e.beta; else if (a===270||a===-90) raw=-e.beta; else raw=e.gamma||0;
   if (tiltMode===2) raw=-raw;
-  var d=Math.abs(raw)<2?0:raw-(raw>0?2:-2); tiltSteer=clamp(d/22,-1,1);
+  var d=Math.abs(raw)<4?0:raw-(raw>0?4:-4), x=clamp(d/40,-1,1), tgt=(x<0?-1:1)*Math.pow(Math.abs(x),1.6); tiltSteer+=(tgt-tiltSteer)*0.35;
 }
 ctl.addEventListener('click',function(){
   var next=(tiltMode+1)%3, D=window.DeviceOrientationEvent;
