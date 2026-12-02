@@ -13,6 +13,7 @@
   .chip small { font-size:11px; opacity:.7; font-weight:600; margin-right:6px; }
   #map { position:fixed; left:12px; top:54px; width:110px; height:110px; pointer-events:none; background:rgba(29,26,23,.55); border-radius:12px; }
   #mirror { position:fixed; left:50%; top:50px; width:300px; height:104px; margin-left:-150px; transform:scaleX(-1); border:3px solid #f4ead6; border-radius:12px; display:none; pointer-events:none; }
+  @media (orientation:landscape) { #mirror { left:auto; right:12px; margin-left:0; top:52px; width:240px; height:83px; } }
   #ver { position:fixed; left:8px; bottom:6px; font-size:11px; font-weight:800; opacity:.65; pointer-events:none; }
   #leftZone { position:fixed; left:0; top:0; bottom:0; width:50%; touch-action:none; }
   #joyBase, #joyKnob { position:fixed; border-radius:50%; pointer-events:none; display:none; }
@@ -471,7 +472,7 @@ function frame(t){
   renderer.render(scene,cam);
   drawMirror(pl);
 }
-var VERSION='v8'; document.getElementById('ver').textContent=VERSION; document.getElementById('ver2').textContent=VERSION;
+var VERSION='v9'; document.getElementById('ver').textContent=VERSION; document.getElementById('ver2').textContent=VERSION;
 // rear view while the item button is held, mirrored like a real mirror
 var mirEl=document.getElementById('mirror'), mirR=null, mirCam=new THREE.PerspectiveCamera(62,300/104,0.5,3000);
 function drawMirror(pl){
