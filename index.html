@@ -51,7 +51,7 @@
   <ul>
     <li><b>Vänster tumme:</b> styr. Dra bakåt för broms. Gasen är automatisk.</li>
     <li><b>DRIFT:</b> håll in i kurvan, släpp för boost.</li>
-    <li><b>PRYL:</b> tryck för att skjuta rakt fram, dra för att sikta.</li>
+    <li><b>PRYL:</b> tryck så följer skottet vägen framåt. Dra för att sikta åt sidan eller bakåt.</li>
     <li>Tangentbord: pilar, mellanslag, E.</li>
   </ul>
   <p id="rot">Vrid telefonen till liggande läge.</p>
@@ -127,10 +127,13 @@ function stepCar(c, inp, dt, world){
   if (!c.item) for (var k=0;k<world.boxes.length;k++){ var bx=world.boxes[k]; if(bx.t<=0){ var ddx=c.x-bx.x, ddz=c.z-bx.z; if(ddx*ddx+ddz*ddz<14){ bx.t=4; c.item = rnd()<0.7?'SKOTT':'BOOST'; c.fireT=1+rnd()*2; } } }
   if (inp.fire!==null && c.item && c.spin<=0){
     if (c.item==='BOOST') c.boost=1.4;
-    else { var fh=c.h-inp.fire; var sh={x:c.x+Math.sin(fh)*3,z:c.z+Math.cos(fh)*3,y:c.y+1,dx:Math.sin(fh),dz:Math.cos(fh),life:2.2,owner:c}; world.shots.push(sh); world.fired=sh; }
+    else { var fh=c.h-inp.fire, fx=Math.sin(fh), fz=Math.cos(fh), ft=TN[c.idx], fn=NR[c.idx], al=fx*ft.x+fz*ft.z, sd=al>=0?1:-1;
+      var sh={s:c.idx+2*sd,lat:(c.x-P[c.idx].x)*fn.x+(c.z-P[c.idx].z)*fn.z,vs:inp.fire?Math.max(60,Math.abs(al)*110)*sd:110*sd,vl:inp.fire?(fx*fn.x+fz*fn.z)*110:0,life:2.6,owner:c}; shotPos(sh); world.shots.push(sh); if(!c.isBot) world.fired=sh; }
     c.item=null;
   }
 }
+var SEG=1; (function(){ var L=0; for (var i=0;i<N;i++) L+=P[i].distanceTo(P[(i+1)%N]); SEG=L/N; })();
+function shotPos(s){ var f=((s.s%N)+N)%N, i=Math.floor(f), t=f-i, a=P[i], b=P[(i+1)%N], n=NR[i]; s.x=a.x+(b.x-a.x)*t+n.x*s.lat; s.z=a.z+(b.z-a.z)*t+n.z*s.lat; s.y=a.y+(b.y-a.y)*t+1; }
 function botInput(c, world){
   var t=P[(c.idx+14)%N], n=NR[(c.idx+14)%N];
   var dx=t.x+n.x*c.off-c.x, dz=t.z+n.z*c.off-c.z;
@@ -151,7 +154,7 @@ function stepWorld(world, pinp, dt){
     if (d<3.4 && d>0.001){ var push=(3.4-d)/2; dx/=d; dz/=d; a.x-=dx*push; a.z-=dz*push; b.x+=dx*push; b.z+=dz*push; a.v*=0.985; b.v*=0.985; }
   }
   for (i=world.shots.length-1;i>=0;i--){
-    var s=world.shots[i]; s.x+=s.dx*110*dt; s.z+=s.dz*110*dt; s.life-=dt;
+    var s=world.shots[i]; s.s+=s.vs*dt/SEG; s.lat+=s.vl*dt; if (Math.abs(s.lat)>HW){ s.lat=s.lat>0?HW:-HW; s.vl=0; } shotPos(s); s.life-=dt;
     var hit=false;
     for (j=0;j<cs.length;j++){ var c=cs[j]; if(c===s.owner) continue; var ex=c.x-s.x, ez=c.z-s.z; if(ex*ex+ez*ez<10){ c.spin=1.1; hit=true; break; } }
     if (hit||s.life<=0) world.shots.splice(i,1);
@@ -245,8 +248,8 @@ var carMeshes=CREW.map(carMesh);
 var boxGeo=new THREE.BoxGeometry(2.2,2.2,2.2), boxMat=new THREE.MeshPhongMaterial({color:0x2a9d8f,shininess:120,specular:0xffffff}), boxMeshes=[];
 for (i=0;i<12;i++){ var bm=new THREE.Mesh(boxGeo,boxMat); scene.add(bm); boxMeshes.push(bm); }
 var shotGeo=new THREE.SphereGeometry(0.8,10,8), shotMat=new THREE.MeshBasicMaterial({color:0xff4fa3}), shotMeshes=[];
-var aim=new THREE.Group(), aimBar=new THREE.Mesh(new THREE.PlaneGeometry(1.2,46),new THREE.MeshBasicMaterial({color:0xff4fa3,transparent:true,opacity:0.6}));
-aimBar.rotation.x=-Math.PI/2; aimBar.position.set(0,0.3,25); aim.add(aimBar); aim.visible=false; scene.add(aim);
+var aim=new THREE.Group(), aimBar=new THREE.Mesh(new THREE.PlaneGeometry(1.2,16),new THREE.MeshBasicMaterial({color:0xff4fa3,transparent:true,opacity:0.6}));
+aimBar.rotation.x=-Math.PI/2; aimBar.position.set(0,0.3,10); aim.add(aimBar); aim.visible=false; scene.add(aim);
 
 // ---------- input ----------
 var inp={steer:0,brake:false,drift:false,fire:null}, keys={}, aimAng=null;
@@ -310,7 +313,7 @@ function onPeers(ch){
     if (!first && race>r.race && race>curRace) startRace(true,race);
     if (race) r.race=race;
     if (Array.isArray(s)){ var sid=num(s[0],0);
-      if (!first && sid!==r.shot && online && state==='race') world.shots.push({x:num(s[1],0),z:num(s[2],0),y:world.player.y+1,dx:clamp(num(s[3],0),-1,1),dz:clamp(num(s[4],1),-1,1),life:2.2,owner:r});
+      if (!first && sid!==r.shot && online && state==='race') { var rs={s:num(s[1],0),lat:clamp(num(s[2],0),-HW,HW),vs:clamp(num(s[3],110),-130,130),vl:clamp(num(s[4],0),-130,130),life:2.6,owner:r}; shotPos(rs); world.shots.push(rs); }
       r.shot=sid; }
   });
   updateStatus();
@@ -387,7 +390,7 @@ function frame(t){
     if (online){
       var me=world.player, k0;
       for (k0 in remotes){ var g=remotes[k0]; if(!inRace(g)) continue; var gx=me.x-g.x, gz=me.z-g.z, gd=Math.sqrt(gx*gx+gz*gz); if(gd<3.4&&gd>0.001){ me.x+=gx/gd*(3.4-gd); me.z+=gz/gd*(3.4-gd); me.v*=0.985; } }
-      if (world.fired){ var f=world.fired; world.fired=null; lastShot=[++shotSeq,r2(f.x),r2(f.z),r2(f.dx),r2(f.dz)]; }
+      if (world.fired){ var f=world.fired; world.fired=null; lastShot=[++shotSeq,r2(f.s),r2(f.lat),r2(f.vs),r2(f.vl)]; }
       if (room) room.presence({x:r2(me.x),z:r2(me.z),y:r2(me.y),h:r2(me.h),v:r2(me.v),d:me.drift,b:me.boost>0?1:0,sp:me.spin>0?1:0,p:me.prog,rr:curRace,s:lastShot}).catch(function(){});
     }
     if (state==='race' && world.player.lap>=LAPS){ state='done'; finishPos=rank();
