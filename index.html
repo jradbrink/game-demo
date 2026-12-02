@@ -12,6 +12,8 @@
   .chip { background:rgba(29,26,23,.82); color:#f4ead6; padding:6px 12px; border-radius:10px; font-size:18px; }
   .chip small { font-size:11px; opacity:.7; font-weight:600; margin-right:6px; }
   #map { position:fixed; left:12px; top:54px; width:110px; height:110px; pointer-events:none; background:rgba(29,26,23,.55); border-radius:12px; }
+  #mirror { position:fixed; left:50%; top:50px; width:300px; height:104px; margin-left:-150px; transform:scaleX(-1); border:3px solid #f4ead6; border-radius:12px; display:none; pointer-events:none; }
+  #ver { position:fixed; left:8px; bottom:6px; font-size:11px; font-weight:800; opacity:.65; pointer-events:none; }
   #leftZone { position:fixed; left:0; top:0; bottom:0; width:50%; touch-action:none; }
   #joyBase, #joyKnob { position:fixed; border-radius:50%; pointer-events:none; display:none; }
   #joyBase { width:120px; height:120px; margin:-60px 0 0 -60px; border:3px solid rgba(29,26,23,.55); background:rgba(244,234,214,.25); }
@@ -41,18 +43,20 @@
   <div class="chip" id="quit" style="pointer-events:auto">✕ Avsluta</div>
 </div>
 <canvas id="map" width="220" height="220"></canvas>
+<canvas id="mirror" width="300" height="104"></canvas>
+<div id="ver"></div>
 <div id="leftZone"></div>
 <div id="joyBase"></div><div id="joyKnob"></div>
 <div id="item" class="btn">PRYL</div>
 <div id="drift" class="btn">DRIFT</div>
 <div id="count"></div>
 <div id="overlay"><div id="card">
-  <h1>TORNSTÄDERNA</h1>
+  <h1>TORNSTÄDERNA <small id="ver2" style="font-size:13px;opacity:.7"></small></h1>
   <p id="msg">Kördemo: en bana, tre varv, fem bottar.</p>
   <ul>
     <li><b>Vänster tumme:</b> styr. Dra bakåt för broms. Gasen är automatisk.</li>
     <li><b>DRIFT:</b> håll in i kurvan, släpp för boost.</li>
-    <li><b>PRYL:</b> tryck så följer skottet vägen framåt. Dra för att sikta åt sidan eller bakåt.</li>
+    <li><b>PRYL:</b> tryck så följer skottet vägen framåt. Håll inne för backspegel, dra för att sikta åt sidan eller bakåt.</li>
     <li><b>Tilt:</b> bilen följer vägen själv och håller sin fil. Vrid telefonen för att flytta den åt sidan. Tryck till vänster för broms.</li>
     <li>Tangentbord: pilar, mellanslag, E.</li>
   </ul>
@@ -465,6 +469,17 @@ function frame(t){
   ib.textContent=pl.item||'PRYL'; ib.classList.toggle('has',!!pl.item);
   drawMap();
   renderer.render(scene,cam);
+  drawMirror(pl);
+}
+var VERSION='v8'; document.getElementById('ver').textContent=VERSION; document.getElementById('ver2').textContent=VERSION;
+// rear view while the item button is held, mirrored like a real mirror
+var mirEl=document.getElementById('mirror'), mirR=null, mirCam=new THREE.PerspectiveCamera(62,300/104,0.5,3000);
+function drawMirror(pl){
+  var on=aimAng!==null && state==='race' && mirR!==false;
+  mirEl.style.display=on?'block':'none'; if (!on) return;
+  if (!mirR){ try{ mirR=new THREE.WebGLRenderer({canvas:mirEl,antialias:false}); mirR.setPixelRatio(1); mirR.setSize(300,104,false); }catch(e){ mirR=false; mirEl.style.display='none'; return; } }
+  var fx=Math.sin(pl.h), fz=Math.cos(pl.h);
+  mirCam.position.set(pl.x-fx*1.2,pl.y+3.4,pl.z-fz*1.2); mirCam.lookAt(pl.x-fx*40,pl.y+0.5,pl.z-fz*40); mirR.render(scene,mirCam);
 }
 var mapC=document.getElementById('map').getContext('2d'), mb=(function(){ var a=1e9,b=-1e9,c=1e9,d=-1e9; for (var i=0;i<N;i++){ a=Math.min(a,P[i].x); b=Math.max(b,P[i].x); c=Math.min(c,P[i].z); d=Math.max(d,P[i].z); } var sc=180/Math.max(b-a,d-c); return {x:a,z:c,s:sc,ox:(220-(b-a)*sc)/2,oz:(220-(d-c)*sc)/2}; })();
 function mapDot(x,z,col,r,ring){ var px=mb.ox+(x-mb.x)*mb.s, pz=mb.oz+(z-mb.z)*mb.s; mapC.beginPath(); mapC.arc(px,pz,r,0,6.3); mapC.fillStyle=col; mapC.fill(); if(ring){ mapC.lineWidth=3; mapC.strokeStyle='#fff'; mapC.stroke(); } }
