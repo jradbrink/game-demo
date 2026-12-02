@@ -53,7 +53,7 @@
     <li><b>Vänster tumme:</b> styr. Dra bakåt för broms. Gasen är automatisk.</li>
     <li><b>DRIFT:</b> håll in i kurvan, släpp för boost.</li>
     <li><b>PRYL:</b> tryck så följer skottet vägen framåt. Dra för att sikta åt sidan eller bakåt.</li>
-    <li><b>Tilt:</b> vrid telefonen som en ratt. Tryck var som helst till vänster för broms.</li>
+    <li><b>Tilt:</b> bilen följer vägen själv och håller sin fil. Vrid telefonen för att flytta den åt sidan. Tryck till vänster för broms.</li>
     <li>Tangentbord: pilar, mellanslag, E.</li>
   </ul>
   <p id="rot">Vrid telefonen till liggande läge.</p>
@@ -292,7 +292,7 @@ function onTilt(e){
   var a=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(window.orientation||0), raw;
   if (a===90) raw=e.beta; else if (a===270||a===-90) raw=-e.beta; else raw=e.gamma||0;
   if (tiltMode===2) raw=-raw;
-  var d=Math.abs(raw)<4?0:raw-(raw>0?4:-4), x=clamp(d/40,-1,1), tgt=(x<0?-1:1)*Math.pow(Math.abs(x),1.6); tiltSteer+=(tgt-tiltSteer)*0.35;
+  var d=Math.abs(raw)<8?0:raw-(raw>0?8:-8), x=clamp(d/36,-1,1), tgt=(x<0?-1:1)*Math.pow(Math.abs(x),1.4); tiltSteer+=(tgt-tiltSteer)*0.35;
 }
 ctl.addEventListener('click',function(){
   var next=(tiltMode+1)%3, D=window.DeviceOrientationEvent;
@@ -303,9 +303,13 @@ ctl.addEventListener('click',function(){
   if (typeof D.requestPermission==='function') D.requestPermission().then(function(r){ if(r==='granted') start(); else ctl.textContent='Tilt nekades. Tillåt rörelse och tryck igen'; }).catch(function(){ ctl.textContent='Tilt kunde inte slås på'; });
   else start();
 });
+// tilt mode: the car follows the road by itself, tilt only adjusts the line
+var tiltLane=0;
+function roadAssist(c,lane){ var j=(c.idx+12)%N, dx=P[j].x+NR[j].x*lane-c.x, dz=P[j].z+NR[j].z*lane-c.z; return clamp(-wrapA(Math.atan2(dx,dz)-c.h)*2.4,-1,1); }
 function readInput(){
   var ks=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
-  inp.steer=ks||(tiltMode?tiltSteer:tSteer); inp.brake=(tiltMode?jid!==null:tBrake)||!!(keys.ArrowDown||keys.KeyS); inp.drift=tDrift||!!keys.Space;
+  if (tiltMode) tiltLane=clamp(tiltLane+tiltSteer*0.22,-(HW-1.5),HW-1.5);
+  inp.steer=ks||(tiltMode?roadAssist(world.player,tiltLane):tSteer); inp.brake=(tiltMode?jid!==null:tBrake)||!!(keys.ArrowDown||keys.KeyS); inp.drift=tDrift||!!keys.Space;
 }
 
 // ---------- game loop ----------
@@ -320,7 +324,7 @@ function startRace(onl, id){
   online=onl; var slot=0, cnt=1;
   if (onl){ curRace=id; var ks=Object.keys(remotes); if(myPeer) ks.push(myPeer); ks.sort(); cnt=ks.length; slot=Math.max(0,ks.indexOf(myPeer)); }
   else if (room) room.presence({x:null,rr:null}).catch(function(){});
-  world=newWorld(onl,slot,cnt); camH=world.player.h; state='count'; countT=3; ov.style.display='none'; elCount.style.display='flex';
+  world=newWorld(onl,slot,cnt); tiltLane=(world.player.x-P[world.player.idx].x)*NR[world.player.idx].x+(world.player.z-P[world.player.idx].z)*NR[world.player.idx].z; camH=world.player.h; state='count'; countT=3; ov.style.display='none'; elCount.style.display='flex';
 }
 go.addEventListener('click',function(){ startRace(false,0); });
 document.getElementById('quit').addEventListener('click',function(){ if(state==='menu') return; state='menu'; online=false; elCount.style.display='none'; msg.textContent='Loppet avslutat.'; ov.style.display='flex'; if(room) room.presence({x:null,rr:null}).catch(function(){}); });
