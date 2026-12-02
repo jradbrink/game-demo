@@ -32,6 +32,7 @@
   #ctl { width:100%; border:0; border-radius:12px; padding:11px; margin-bottom:8px; font-size:15px; font-weight:900; background:#3a352f; color:#fff; }
   #share { margin-bottom:8px; background:#3a352f !important; font-size:15px !important; } #go, #goOnline, #share { width:100%; border:0; border-radius:12px; padding:14px; font-size:18px; font-weight:900; background:#d8322a; color:#fff; }
   #goOnline { background:#2a9d8f; } #goOnline:disabled { opacity:.4; } #net { font-size:13px; margin:12px 0 6px; }
+  .opt { width:100%; border:0; border-radius:12px; padding:11px; margin-bottom:8px; font-size:15px; font-weight:900; background:#3a352f; color:#fff; }
   #count { position:fixed; inset:0; display:none; align-items:center; justify-content:center; font-size:110px; font-weight:900; color:#1d1a17; text-shadow:0 4px 0 #f4ead6; pointer-events:none; }
   @media (orientation:portrait) { #rot { display:block; } }
   #rot { display:none; color:#ffb347; font-weight:700; }
@@ -63,6 +64,7 @@
   </ul>
   <p id="rot">Vrid telefonen till liggande läge.</p>
   <button id="ctl">Styrning: tumme</button>
+  <button id="rear" class="opt">Bakåt: backspegel och skott</button>
   <button id="go">Kör mot bottar</button>
   <p id="net">Online: ansluter…</p>
   <button id="share">Dela länk till rummet</button>
@@ -135,6 +137,7 @@ function stepCar(c, inp, dt, world){
   if (!c.item) for (var k=0;k<world.boxes.length;k++){ var bx=world.boxes[k]; if(bx.t<=0){ var ddx=c.x-bx.x, ddz=c.z-bx.z; if(ddx*ddx+ddz*ddz<14){ bx.t=4; c.item = rnd()<0.7?'SKOTT':'BOOST'; c.fireT=1+rnd()*2; } } }
   if (inp.fire!==null && c.item && c.spin<=0){
     if (c.item==='BOOST') c.boost=1.4;
+    else if (inp.mine){ var mq=P[c.idx], mnn=NR[c.idx], mn={s:c.idx-2,lat:(c.x-mq.x)*mnn.x+(c.z-mq.z)*mnn.z,life:20,arm:1.2,owner:c,id:''}; shotPos(mn); world.mines.push(mn); if(!c.isBot) world.mined=mn; }
     else { var fh=c.h-inp.fire, fx=Math.sin(fh), fz=Math.cos(fh), ft=TN[c.idx], fn=NR[c.idx], al=fx*ft.x+fz*ft.z, sd=al>=0?1:-1;
       var sh={s:c.idx+2*sd,lat:(c.x-P[c.idx].x)*fn.x+(c.z-P[c.idx].z)*fn.z,vs:inp.fire?Math.max(60,Math.abs(al)*110)*sd:110*sd,vl:inp.fire?(fx*fn.x+fz*fn.z)*110:0,life:2.6,owner:c}; shotPos(sh); world.shots.push(sh); if(!c.isBot) world.fired=sh; }
     c.item=null;
@@ -167,12 +170,15 @@ function stepWorld(world, pinp, dt){
     for (j=0;j<cs.length;j++){ var c=cs[j]; if(c===s.owner) continue; var ex=c.x-s.x, ez=c.z-s.z; if(ex*ex+ez*ez<10){ c.spin=1.1; hit=true; break; } }
     if (hit||s.life<=0) world.shots.splice(i,1);
   }
+  for (i=world.mines.length-1;i>=0;i--){ var m=world.mines[i]; m.life-=dt; m.arm-=dt; var gone=m.life<=0;
+    for (j=0;j<cs.length&&!gone;j++){ var cm=cs[j]; if(cm===m.owner&&m.arm>0) continue; var mx=cm.x-m.x, mz=cm.z-m.z; if(mx*mx+mz*mz<9){ cm.spin=1.1; gone=true; if(cm===world.player) world.minehit=m.id; } }
+    if (gone) world.mines.splice(i,1); }
   for (i=0;i<world.boxes.length;i++) if (world.boxes[i].t>0) world.boxes[i].t-=dt;
   world.time+=dt;
 }
 function newWorld(onl, slot, cnt){
   seed = 7 + Math.floor(Math.random()*1000);
-  var w={cars:[],shots:[],boxes:[],time:0,fired:null};
+  var w={cars:[],shots:[],mines:[],boxes:[],time:0,fired:null,mined:null,minehit:null};
   if (onl){ var c0=makeCar(0,false), la=clamp(((slot||0)-((cnt||1)-1)/2)*4.5,-7,7); c0.idx=4; c0.prog=4; c0.x=P[4].x+NR[4].x*la; c0.z=P[4].z+NR[4].z*la; c0.y=P[4].y; w.cars.push(c0); } else for (var k=0;k<6;k++) w.cars.push(makeCar(k,k>0));
   w.player=w.cars[0];
   [90,240,390,530].forEach(function(ix){ [-5,0,5].forEach(function(l){ w.boxes.push({x:P[ix].x+NR[ix].x*l,z:P[ix].z+NR[ix].z*l,y:P[ix].y,t:0}); }); });
@@ -267,12 +273,13 @@ function carMesh(color){
 var carMeshes=CREW.map(carMesh);
 var boxGeo=new THREE.BoxGeometry(2.2,2.2,2.2), boxMat=new THREE.MeshPhongMaterial({color:0x2a9d8f,shininess:120,specular:0xffffff}), boxMeshes=[];
 for (i=0;i<12;i++){ var bm=new THREE.Mesh(boxGeo,boxMat); scene.add(bm); boxMeshes.push(bm); }
+var mineGeo=new THREE.SphereGeometry(1.1,12,10), mineMat=new THREE.MeshPhongMaterial({color:0x1d1a17,shininess:120,specular:0xffffff}), mineTopGeo=new THREE.SphereGeometry(0.4,8,6), mineTopMat=new THREE.MeshBasicMaterial({color:0xff2a2a}), mineMeshes=[];
 var shotGeo=new THREE.SphereGeometry(0.8,10,8), shotMat=new THREE.MeshBasicMaterial({color:0xff4fa3}), shotMeshes=[];
 var aim=new THREE.Group(), aimBar=new THREE.Mesh(new THREE.PlaneGeometry(1.2,16),new THREE.MeshBasicMaterial({color:0xff4fa3,transparent:true,opacity:0.6}));
 aimBar.rotation.x=-Math.PI/2; aimBar.position.set(0,0.3,10); aim.add(aimBar); aim.visible=false; scene.add(aim);
 
 // ---------- input ----------
-var inp={steer:0,brake:false,drift:false,fire:null}, keys={}, aimAng=null;
+var rearMode=0, inp={steer:0,brake:false,drift:false,fire:null,mine:false}, keys={}, aimAng=null;
 var lz=document.getElementById('leftZone'), jb=document.getElementById('joyBase'), jk=document.getElementById('joyKnob'), jid=null, jx=0, jy=0, tSteer=0, tBrake=false;
 lz.addEventListener('pointerdown',function(e){ jid=e.pointerId; jx=e.clientX; jy=e.clientY; try{lz.setPointerCapture(jid);}catch(_){}
   jb.style.display=jk.style.display='block'; jb.style.left=jk.style.left=jx+'px'; jb.style.top=jk.style.top=jy+'px'; e.preventDefault(); });
@@ -287,7 +294,7 @@ db.addEventListener('pointerup',dend); db.addEventListener('pointercancel',dend)
 var ib=document.getElementById('item'), ix0=0, iy0=0, iid=null;
 ib.addEventListener('pointerdown',function(e){ iid=e.pointerId; ix0=e.clientX; iy0=e.clientY; aimAng=0; try{ib.setPointerCapture(iid);}catch(_){} e.preventDefault(); });
 ib.addEventListener('pointermove',function(e){ if(e.pointerId!==iid) return; var dx=e.clientX-ix0, dy=e.clientY-iy0; aimAng=(dx*dx+dy*dy>144)?Math.atan2(dx,-dy):0; });
-ib.addEventListener('pointerup',function(e){ if(e.pointerId!==iid) return; iid=null; inp.fire=aimAng||0; aimAng=null; });
+ib.addEventListener('pointerup',function(e){ if(e.pointerId!==iid) return; iid=null; inp.fire=aimAng||0; inp.mine=rearMode===1&&Math.abs(inp.fire)>Math.PI/2; aimAng=null; });
 ib.addEventListener('pointercancel',function(){ iid=null; aimAng=null; });
 window.addEventListener('keydown',function(e){ keys[e.code]=true; if(e.code==='KeyE'||e.code==='Enter') inp.fire=0; if(e.code==='Space'||e.code.indexOf('Arrow')===0) e.preventDefault(); });
 window.addEventListener('keyup',function(e){ keys[e.code]=false; });
@@ -321,7 +328,7 @@ function readInput(){
 var world=newWorld(), state='menu', countT=0, acc=0, last=0, camH=world.player.h, finishPos=0;
 var elPos=document.getElementById('pos'), elLap=document.getElementById('lap'), elCount=document.getElementById('count'), ov=document.getElementById('overlay'), msg=document.getElementById('msg'), go=document.getElementById('go');
 var netEl=document.getElementById('net'), goOn=document.getElementById('goOnline');
-var room=null, myPeer=null, remotes={}, online=false, curRace=0, shotSeq=Math.floor(Math.random()*1e6), lastShot=null, total=6;
+var room=null, myPeer=null, remotes={}, online=false, curRace=0, shotSeq=Math.floor(Math.random()*1e6), lastShot=null, lastMine=null, lastKill=null, total=6;
 function num(v,d){ v=Number(v); return isFinite(v)?v:d; }
 function hashCol(s){ var h=0; for (var i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))>>>0; return h%CREW.length; }
 function r2(v){ return Math.round(v*100)/100; }
@@ -332,6 +339,7 @@ function startRace(onl, id){
   world=newWorld(onl,slot,cnt); tiltLane=(world.player.x-P[world.player.idx].x)*NR[world.player.idx].x+(world.player.z-P[world.player.idx].z)*NR[world.player.idx].z; camH=world.player.h; state='count'; countT=3; ov.style.display='none'; elCount.style.display='flex';
 }
 go.addEventListener('click',function(){ startRace(false,0); });
+document.getElementById('rear').addEventListener('click',function(){ rearMode=1-rearMode; this.textContent=rearMode?'Bakåt: lägg mina':'Bakåt: backspegel och skott'; });
 document.getElementById('quit').addEventListener('click',function(){ if(state==='menu') return; state='menu'; online=false; elCount.style.display='none'; msg.textContent='Loppet avslutat.'; ov.style.display='flex'; if(room) room.presence({x:null,rr:null}).catch(function(){}); });
 goOn.addEventListener('click',function(){ if(!room) return; var id=Math.max(Date.now(),curRace+1); for (var rk0 in remotes) id=Math.max(id,remotes[rk0].race+1); room.presence({r:id}).catch(function(){}); startRace(true,id); });
 function updateStatus(){
@@ -346,7 +354,7 @@ function onPeers(ch){
     if (p.kind!=='viewer') return;
     if (p.isMe && p.sameTab){ if(!myPeer){ myPeer=p.peer; carMeshes[0].userData.body.material.color.setHex(CREW[hashCol(myPeer)]); } return; }
     var q=p.presence||{}, r=remotes[p.peer], first=!r, s=q.s, race=num(q.r,0);
-    if (first){ r=remotes[p.peer]={mesh:carMesh(CREW[hashCol(String(p.peer))]),x:0,z:0,y:0,tx:0,tz:0,ty:0,h:0,v:0,drift:0,boost:0,spin:0,prog:0,rid:0,active:false,race:race,shot:Array.isArray(s)?num(s[0],0):0}; r.mesh.visible=false; }
+    if (first){ r=remotes[p.peer]={mesh:carMesh(CREW[hashCol(String(p.peer))]),x:0,z:0,y:0,tx:0,tz:0,ty:0,h:0,v:0,drift:0,boost:0,spin:0,prog:0,rid:0,active:false,race:race,shot:Array.isArray(s)?num(s[0],0):0,mine:Array.isArray(q.m)?num(q.m[0],0):0,kill:typeof q.k==='string'?q.k:'',key:String(p.peer)}; r.mesh.visible=false; }
     if (typeof q.x==='number'){
       r.tx=num(q.x,0); r.tz=num(q.z,0); r.ty=num(q.y,0); r.h=num(q.h,0); r.v=clamp(num(q.v,0),0,80); r.drift=clamp(num(q.d,0),-1,1); r.boost=q.b?1:0; r.spin=q.sp?1:0; r.prog=num(q.p,0); r.rid=num(q.rr,0);
       if (!r.active){ r.x=r.tx; r.z=r.tz; r.y=r.ty; } r.active=true;
@@ -356,6 +364,10 @@ function onPeers(ch){
     if (Array.isArray(s)){ var sid=num(s[0],0);
       if (!first && sid!==r.shot && online && state==='race') { var rs={s:num(s[1],0),lat:clamp(num(s[2],0),-HW,HW),vs:clamp(num(s[3],110),-130,130),vl:clamp(num(s[4],0),-130,130),life:2.6,owner:r}; shotPos(rs); world.shots.push(rs); }
       r.shot=sid; }
+    if (Array.isArray(q.m)){ var mid=num(q.m[0],0);
+      if (!first && mid!==r.mine && online && state==='race'){ var rm={s:num(q.m[1],0),lat:clamp(num(q.m[2],0),-HW,HW),life:20,arm:0,owner:r,id:r.key+'-'+mid}; shotPos(rm); world.mines.push(rm); }
+      r.mine=mid; }
+    if (typeof q.k==='string' && q.k!==r.kill){ r.kill=q.k; if (!first) for (var mi=world.mines.length-1;mi>=0;mi--) if (world.mines[mi].id===q.k) world.mines.splice(mi,1); }
   });
   updateStatus();
 }
@@ -427,12 +439,14 @@ function frame(t){
   if (state==='race'||state==='done'){
     if (countT>-0.6){ countT-=dt; if(countT<=-0.6) elCount.style.display='none'; }
     readInput(); acc+=dt;
-    while (acc>=1/60){ stepWorld(world, state==='race'?inp:NONE, 1/60); inp.fire=null; acc-=1/60; }
+    while (acc>=1/60){ stepWorld(world, state==='race'?inp:NONE, 1/60); inp.fire=null; inp.mine=false; acc-=1/60; }
     if (online){
       var me=world.player, k0;
       for (k0 in remotes){ var g=remotes[k0]; if(!inRace(g)) continue; var gx=me.x-g.x, gz=me.z-g.z, gd=Math.sqrt(gx*gx+gz*gz); if(gd<3.4&&gd>0.001){ me.x+=gx/gd*(3.4-gd); me.z+=gz/gd*(3.4-gd); me.v*=0.985; } }
       if (world.fired){ var f=world.fired; world.fired=null; lastShot=[++shotSeq,r2(f.s),r2(f.lat),r2(f.vs),r2(f.vl)]; }
-      if (room) room.presence({x:r2(me.x),z:r2(me.z),y:r2(me.y),h:r2(me.h),v:r2(me.v),d:me.drift,b:me.boost>0?1:0,sp:me.spin>0?1:0,p:me.prog,rr:curRace,s:lastShot}).catch(function(){});
+      if (world.mined){ var mm=world.mined; world.mined=null; mm.id=(myPeer||'me')+'-'+(++shotSeq); lastMine=[shotSeq,r2(mm.s),r2(mm.lat)]; }
+      if (world.minehit){ lastKill=world.minehit; world.minehit=null; }
+      if (room) room.presence({x:r2(me.x),z:r2(me.z),y:r2(me.y),h:r2(me.h),v:r2(me.v),d:me.drift,b:me.boost>0?1:0,sp:me.spin>0?1:0,p:me.prog,rr:curRace,s:lastShot,m:lastMine,k:lastKill}).catch(function(){});
     }
     if (state==='race' && world.player.lap>=LAPS){ state='done'; finishPos=rank();
       msg.textContent='Du kom '+finishPos+':'+(finishPos<3?'a':'e')+' av '+total+' på '+world.time.toFixed(1)+' sekunder.'; ov.style.display='flex'; }
@@ -455,7 +469,9 @@ function frame(t){
   for (i=0;i<world.boxes.length;i++){ var b=world.boxes[i], bm2=boxMeshes[i]; bm2.visible=b.t<=0; bm2.position.set(b.x,b.y+2,b.z); bm2.rotation.y=t/600; bm2.rotation.x=t/900; }
   while (shotMeshes.length<world.shots.length){ var sm=new THREE.Mesh(shotGeo,shotMat); scene.add(sm); shotMeshes.push(sm); }
   for (i=0;i<shotMeshes.length;i++){ var s=world.shots[i]; shotMeshes[i].visible=!!s; if(s) shotMeshes[i].position.set(s.x,s.y,s.z); }
-  aim.visible = aimAng!==null && !!pl.item && pl.item==='SKOTT'; if (aim.visible){ aim.position.set(pl.x,pl.y,pl.z); aim.rotation.y=pl.h-aimAng; }
+  while (mineMeshes.length<world.mines.length){ var mg=new THREE.Group(), mt=new THREE.Mesh(mineTopGeo,mineTopMat); mt.position.y=1.1; mg.add(new THREE.Mesh(mineGeo,mineMat)); mg.add(mt); scene.add(mg); mineMeshes.push(mg); }
+  for (i=0;i<mineMeshes.length;i++){ var mn2=world.mines[i]; mineMeshes[i].visible=!!mn2; if(mn2){ mineMeshes[i].position.set(mn2.x,mn2.y-0.1,mn2.z); mineMeshes[i].children[1].visible=(t%400)<200; } }
+  aim.visible = aimAng!==null && !!pl.item && pl.item==='SKOTT' && !(rearMode===1&&Math.abs(aimAng)>Math.PI/2); if (aim.visible){ aim.position.set(pl.x,pl.y,pl.z); aim.rotation.y=pl.h-aimAng; }
   // camera
   camH += wrapA(pl.h-camH)*Math.min(1,5*dt);
   var portrait=cam.aspect<1, dist=portrait?15:11.5, fov=(portrait?86:66)+7*clamp(pl.v/MAXV,0,1.2)+(pl.boost>0?7:0);
@@ -472,11 +488,11 @@ function frame(t){
   renderer.render(scene,cam);
   drawMirror(pl);
 }
-var VERSION='v9'; document.getElementById('ver').textContent=VERSION; document.getElementById('ver2').textContent=VERSION;
+var VERSION='v10'; document.getElementById('ver').textContent=VERSION; document.getElementById('ver2').textContent=VERSION;
 // rear view while the item button is held, mirrored like a real mirror
 var mirEl=document.getElementById('mirror'), mirR=null, mirCam=new THREE.PerspectiveCamera(62,300/104,0.5,3000);
 function drawMirror(pl){
-  var on=aimAng!==null && state==='race' && mirR!==false;
+  var on=rearMode===0 && aimAng!==null && state==='race' && mirR!==false;
   mirEl.style.display=on?'block':'none'; if (!on) return;
   if (!mirR){ try{ mirR=new THREE.WebGLRenderer({canvas:mirEl,antialias:false}); mirR.setPixelRatio(1); mirR.setSize(300,104,false); }catch(e){ mirR=false; mirEl.style.display='none'; return; } }
   var fx=Math.sin(pl.h), fz=Math.cos(pl.h);
