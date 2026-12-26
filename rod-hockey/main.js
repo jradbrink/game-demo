@@ -1,6 +1,6 @@
 // Menus, matches, touch, keyboard and sound.
 import { createGame, LEVELS, mix } from './sim.js';
-const VERSION = '0.21.0'; // shown when paused; the same as in package.json
+const VERSION = '0.22.0'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';

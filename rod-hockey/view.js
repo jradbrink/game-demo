@@ -14,6 +14,21 @@ const SLOT = 0.42, DEEP = 1.9; // half the width of a slot, and how far down it 
 const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; };
 const texture = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 
+// A normal map from a drawing of heights (light is high): the light then catches scratches and grain that aren't really there.
+function normals(c, strength) {
+  const w = c.width, h = c.height, src = c.getContext('2d').getImageData(0, 0, w, h).data, out = canvas(w, h, () => {}), x2 = out.getContext('2d'), img = x2.createImageData(w, h), d = img.data, H = (x, y) => src[(((y + h) % h) * w + (x + w) % w) * 4] / 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = (H(x - 1, y) - H(x + 1, y)) * strength, dy = (H(x, y + 1) - H(x, y - 1)) * strength, l = Math.hypot(dx, dy, 1), i = (y * w + x) * 4; d[i] = 127.5 + 127.5 * dx / l; d[i + 1] = 127.5 + 127.5 * dy / l; d[i + 2] = 127.5 + 127.5 / l; d[i + 3] = 255; }
+  x2.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(out); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+}
+const scratches = () => normals(canvas(512, 512, (c, w, h) => { // skate marks: long, thin, slightly bent, in every direction
+  c.fillStyle = '#808080'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 210; i++) {
+    const x = Math.random() * w, y = Math.random() * h, a = Math.random() * 7, l = 40 + Math.random() * 190, b = (Math.random() - 0.5) * 60, deep = Math.random();
+    c.strokeStyle = `rgba(${deep > 0.8 ? '255,255,255' : '0,0,0'},${0.12 + 0.4 * deep * deep})`; c.lineWidth = 0.7 + Math.random() * 0.9;
+    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) { c.beginPath(); c.moveTo(x + ox, y + oy); c.quadraticCurveTo(x + ox + Math.cos(a) * l / 2 - Math.sin(a) * b, y + oy + Math.sin(a) * l / 2 + Math.cos(a) * b, x + ox + Math.cos(a) * l, y + oy + Math.sin(a) * l); c.stroke(); }
+  }
+}), 1.6);
+
 function outline(grow, n = 16) {
   const r = CORNER + grow, cx = W / 2 - CORNER, cz = L / 2 - CORNER, p = [];
   for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, Math.PI / 2], [-1, -1, Math.PI], [1, -1, Math.PI * 1.5]])
@@ -58,6 +73,14 @@ function iceTexture(figs) {
     for (const [t, col] of [[SLOT * 2 + 0.5, 'rgba(150,166,176,.28)'], [SLOT * 2 + 0.22, '#c6d0d5']]) for (const f of figs) { // only the worn edge: the slot itself is cut out
       c.strokeStyle = col; c.lineWidth = t; c.beginPath(); f.path.pts.forEach(([x, z], i) => i ? c.lineTo(x, z) : c.moveTo(x, z)); c.stroke();
     }
+    // Where light has a hard time getting in: along the foot of the boards, beside the slots, and in and round the nets
+    c.strokeStyle = 'rgba(38,58,78,.05)'; const rim = outline(0.2, 10); for (const t of [0.7, 1.3, 2, 2.9, 4, 5.4]) { c.lineWidth = t; c.beginPath(); rim.forEach(([x, z], i) => i ? c.lineTo(x, z) : c.moveTo(x, z)); c.closePath(); c.stroke(); }
+    for (const t of [1.5, 2.1]) for (const f of figs) { c.strokeStyle = 'rgba(38,58,78,.05)'; c.lineWidth = t; c.beginPath(); f.path.pts.forEach(([x, z], i) => i ? c.lineTo(x, z) : c.moveTo(x, z)); c.stroke(); }
+    for (const s of [-1, 1]) {
+      const z0 = s * GOAL_Z, back = s * (GOAL_Z + GOAL_DEPTH), net = grow => { c.beginPath(); c.moveTo(-GOAL_HALF - grow, z0 - s * grow * 0.3); c.lineTo(-GOAL_HALF - grow, z0 + s * 1.6); c.quadraticCurveTo(-GOAL_HALF - grow, back + s * grow, -GOAL_HALF * 0.55, back + s * grow); c.lineTo(GOAL_HALF * 0.55, back + s * grow); c.quadraticCurveTo(GOAL_HALF + grow, back + s * grow, GOAL_HALF + grow, z0 + s * 1.6); c.lineTo(GOAL_HALF + grow, z0 - s * grow * 0.3); c.closePath(); };
+      c.fillStyle = 'rgba(30,44,62,.075)'; for (const grow of [1.5, 1.1, 0.7, 0.35, 0.05, -0.5, -1.1]) { net(grow); c.fill(); }
+      for (const x of [-GOAL_HALF, GOAL_HALF]) for (const q of [1, 0.7, 0.45]) { c.fillStyle = 'rgba(30,44,62,.14)'; c.beginPath(); c.arc(x, z0, q, 0, 7); c.fill(); }
+    }
     // Years of scuffs
     c.lineWidth = 0.05; c.strokeStyle = 'rgba(90,110,125,.16)';
     for (let i = 0; i < 260; i++) { const x = (Math.random() - 0.5) * W, z = (Math.random() - 0.5) * L, a = Math.random() * 7, r = 2 + Math.random() * 6; c.beginPath(); c.arc(x, z, r, a, a + 0.6); c.stroke(); }
@@ -78,7 +101,7 @@ function woodTexture() {
       c.fillStyle = 'rgba(20,8,2,.55)'; c.fillRect(i * pw, 0, 3, h);
     }
   }));
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); return t;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); const n = normals(t.image, 2.2); n.repeat.set(4, 4); return { map: t, normalMap: n };
 }
 
 // ---------- the painted players, sculpted in sculpt/sculpt.py ----------
@@ -132,13 +155,19 @@ export function createView(el, g) {
     add(mergeGeometries(cuts), inside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide })), 0, 0, 0, false); }
 
   // Table, housing and boards
-  const top = add(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.6 }), 0, -7, 0, false); top.rotation.x = -Math.PI / 2;
+  const top = add(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ ...woodTexture(), roughness: 0.55 }), 0, -7, 0, false); top.rotation.x = -Math.PI / 2;
   add(ring(0.1, 2.2, 5.9), std('#14181d', 0.42), 0, -6.5, 0);
   // Under the see-through ice there is a white floor, with everything mirrored above it: that is the reflection.
   const under = new THREE.Mesh(new THREE.ShapeGeometry(shapeOf(outline(0.6)), 1).rotateX(-Math.PI / 2), outside(new THREE.MeshBasicMaterial({ color: '#dfe8ee' }))); under.position.y = -6.9; scene.add(under);
   const iceGeo = new THREE.ShapeGeometry(shapeOf(outline(0.1)), 1); iceGeo.rotateX(-Math.PI / 2);
   { const p = iceGeo.attributes.position, uv = iceGeo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / W + 0.5, 0.5 - p.getZ(i) / L); }
-  const ice = add(iceGeo, outside(new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.12, envMapIntensity: 0.35, transparent: true, opacity: 0.84 })), 0, 0.02, 0, false); ice.renderOrder = -2;
+  { // The table is darker close to the game standing on it
+    const N = 7, pos = [], col = [], ix = []; for (let k = 0; k <= N; k++) outline(1.8 + 13 * k / N, 8).forEach(([x, z]) => { pos.push(x, 0, z); col.push(0.05, 0.02, 0, 0.5 * (1 - k / N) ** 2.4); }); const n = pos.length / 3 / (N + 1);
+    for (let k = 0; k < N; k++) for (let i = 0; i < n; i++) { const a = k * n + i, b = k * n + (i + 1) % n; ix.push(a, a + n, b, b, a + n, b + n); }
+    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); q.setIndex(ix); const m = new THREE.Mesh(q, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.position.y = -6.9; m.renderOrder = -5; scene.add(m);
+  }
+  const worn = scratches(), ice = add(iceGeo, outside(new THREE.MeshPhysicalMaterial({ normalMap: worn, normalScale: new THREE.Vector2(0.55, 0.55), clearcoatNormalMap: worn, clearcoatNormalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.12, envMapIntensity: 0.35, transparent: true, opacity: 0.84 })), 0, 0.02, 0, false); ice.renderOrder = -2;
+  worn.repeat.set(2.4, 4.5);
   add(ring(0, 1.5, 2.3), std('#f5f6f4', 0.35), 0, -0.3, 0); add(ring(-0.12, 0.3, 0.55), std('#f6c500', 0.4), 0, 0, 0, false);
   add(ring(-0.05, 1.7, 0.32), std('#b3121f', 0.45, 0, { envMapIntensity: 0.4 }), 0, 2, 0);
   // Clear plastic round both ends, leaning out a little and sloping away along the sides
@@ -192,8 +221,10 @@ export function createView(el, g) {
   const markG = new THREE.BoxGeometry(0.36, 0.2, 6); markG.translate(0, 1.25, 3.6);
   const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.3 }), mirror = outside(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' })), pegM = inside(std('#aeb6bc', 0.3, 0.9)), pegG = new THREE.CylinderGeometry(0.24, 0.24, DEEP, 10).translate(0, -DEEP / 2, 0), none = new THREE.BufferGeometry();
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  plastic.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float metal; varying float vMetal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = metal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMetal;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.85 * vMetal; roughnessFactor = mix(roughnessFactor, 0.3, vMetal);'); };
+  const edgeLight = { value: 1 }; // a pale line of light where a man curves away from you: it lifts dark shirts off the dark slots
+  plastic.onBeforeCompile = s => { s.uniforms.edgeLight = edgeLight; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float metal; varying float vMetal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = metal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMetal; uniform float edgeLight;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.85 * vMetal; roughnessFactor = mix(roughnessFactor, 0.3, vMetal);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float away = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), dim = 1.0 - 0.75 * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); totalEmissiveRadiance += vec3(0.72, 0.86, 1.0) * edgeLight * 0.45 * dim * away * away * away; }'); };
   const men = g.figs.map(f => {
     const m = add(none, plastic), im = new THREE.Mesh(none, mirror); m.scale.setScalar(SIZE); im.scale.set(SIZE, -SIZE, SIZE); scene.add(im); m.rotation.order = im.rotation.order = 'YXZ';
     const F = FIGS[f.goalie ? 1 : 0], no = new THREE.Mesh(shell(F.marks), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); no.receiveShadow = true; m.add(no);
@@ -204,6 +235,12 @@ export function createView(el, g) {
     add(new THREE.CylinderGeometry(0.75, 0.75, 0.5, 16).rotateX(Math.PI / 2), std('#5b6269', 0.35, 0.8), ROD_X[f.i] * s, ROD_H, s * (L / 2 + 2.2));
     return { m, im, no, sh, rod, kn, mk, bar, sway: 0, hit: 0, force: 0, tilt: 0, tv: 0 };
   });
+  // Soft dark spots where the men, and the puck, meet the ice. All in one go, so they cost next to nothing, and they stay when a slow phone drops the real shadows.
+  const soft = new THREE.CanvasTexture(canvas(64, 64, c => { const q = c.createRadialGradient(32, 32, 0, 32, 32, 32); for (let i = 0; i <= 12; i++) q.addColorStop(i / 12, `rgba(255,255,255,${(Math.exp(-4.2 * (i / 12) ** 2) - Math.exp(-4.2)) / (1 - Math.exp(-4.2))})`); c.fillStyle = q; c.fillRect(0, 0, 64, 64); }));
+  const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), outside(new THREE.MeshBasicMaterial({ map: soft, color: '#0d1a28', transparent: true, opacity: 0.5, depthWrite: false })), 13), spotAt = new THREE.Matrix4(); feet.frustumCulled = false; feet.renderOrder = -1.5; scene.add(feet);
+  const rest = (i, x, z, sx, sz) => { spotAt.makeScale(sx, 1, sz); spotAt.setPosition(x, 0.05, z); feet.setMatrixAt(i, spotAt); };
+  // The goal lamp throws a red glow round itself while it flashes. Drawn, not a filter over the whole picture, which would be heavy on a phone.
+  const beams = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: soft, color: '#ff2a18', transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false })), pool = new THREE.Mesh(new THREE.PlaneGeometry(46, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: soft, color: '#ff2a18', transparent: true, depthWrite: false })); m.position.set(0, 3, s * (L / 2 + 1.35)); pool.position.set(0, 0.07, s * (L / 2 - 3)); m.renderOrder = 8; pool.renderOrder = -1.4; m.visible = pool.visible = false; scene.add(m, pool); return { m, pool }; });
   let kit = [];
   function dress(two) { // put both teams in their colours
     if (kit[0] === two[0] && kit[1] === two[1]) return;
@@ -274,9 +311,10 @@ export function createView(el, g) {
   // Steep enough that a man doesn't hide the puck in front of him. The near handles run off the screen, under the thumb.
   const cam = new THREE.PerspectiveCamera(20, 1, 10, 900), v = new THREE.Vector3();
   // On a phone that can't keep up, draw less: fewer pixels first, then simpler shadows, then none.
-  const EASY = [[2, 2048, 1], [1.5, 2048, 2], [1.2, 1024, 3], [1, 0, 0]]; let easy = 0, drawn = 0; renderer.shadowMap.autoUpdate = false;
+  const EASY = [[2, 2048, 1], [1.5, 2048, 2], [1.2, 1024, 3], [1, 0, 0]]; let easy = 0, drawn = 0; const dressed = [[ice.material, { normalMap: worn, clearcoatNormalMap: worn }], [top.material, { normalMap: top.material.normalMap }]]; renderer.shadowMap.autoUpdate = false;
   function lighten(n) {
     n = Math.max(0, Math.min(EASY.length - 1, n)); if (n === easy) return false; easy = n; const size = EASY[n][1]; sun.castShadow = !!size; if (size && size !== sun.shadow.mapSize.x) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    const fine = n < 2; edgeLight.value = fine ? 1 : 0; for (const [m, keys] of dressed) { let was = null; for (const k in keys) { was = m[k]; m[k] = fine ? keys[k] : null; } if (!!was !== fine) m.needsUpdate = true; } // the scratches and grain go with the first shadows
     drawn = 0; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, EASY[n][0])); renderer.setSize(vw, vh, false); return true;
   }
   let vw = 1, vh = 1, above = false;
@@ -352,6 +390,7 @@ export function createView(el, g) {
         rod.position.z = q * (L / 2 + 2.2 + (1 - s / f.path.len) * 6 * (f.goalie ? 0.4 : 1)); rod.rotation.z = -(y - f.face); bar.scale.z = Math.abs(rod.position.z) - L / 2 - 1; // the rod ends inside the housing, so it can't show through the ice
         kn.emissive.copy(kn.color); kn.emissiveIntensity = active[f.team] === f ? 0.5 : 0;
       }
+      now.figs.forEach(([x, z], i) => rest(i, x, z, g.figs[i].goalie ? 8.6 : 5.6, g.figs[i].goalie ? 5.4 : 5.6)); rest(12, now.puck[0], now.puck[2], 4.2 + now.puck[1] * 0.2, 4.2 + now.puck[1] * 0.2); feet.instanceMatrix.needsUpdate = true;
       const [px, py, pz] = now.puck; puck.position.set(px, 0.42 + py, pz); puckIm.position.set(px, -0.42 - py, pz);
       // Your man: an open ring when he hasn't got the puck, a filled one when he has.
       for (let t = 0; t < 2; t++) {
@@ -401,7 +440,8 @@ export function createView(el, g) {
       bits.visible = flying;
       if (flying) { flying = false; for (let i = 0; i < NB; i++) { const b = bit[i]; if (b.t > 0) { flying = true; b.t -= dt; b.vy -= b.grav * dt; b.x += b.vx * dt; b.y = Math.max(0.1, b.y + b.vy * dt); b.z += b.vz * dt; if (b.y <= 0.1) { b.vx *= 0.9; b.vz *= 0.9; b.w *= 0.9; } b.r += b.w * dt; dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(b.r, b.r * 0.7, b.r * 1.3); dummy.scale.setScalar(b.size * Math.min(1, b.t * 4)); } else dummy.scale.setScalar(0); dummy.updateMatrix(); bits.setMatrixAt(i, dummy.matrix); }
       bits.instanceMatrix.needsUpdate = true; }
-      lamps.forEach((l, i) => { flash[i] = Math.max(0, flash[i] - dt); l.emissiveIntensity = flash[i] > 0 ? 2.5 + 2 * Math.sin(flash[i] * 26) : 0; });
+      lamps.forEach((l, i) => { flash[i] = Math.max(0, flash[i] - dt); const on = flash[i] > 0, k = on ? (calm ? 0.75 : 0.62 + 0.38 * Math.sin(flash[i] * 26)) * Math.min(1, flash[i] * 3) : 0, { m, pool } = beams[i];
+        l.emissiveIntensity = on ? 2.5 + 2 * Math.sin(flash[i] * 26) : 0; m.visible = pool.visible = on; if (on) { m.quaternion.copy((shot ? cine : cam).quaternion); m.scale.setScalar(20 + 6 * k); m.material.opacity = 0.8 * k; pool.material.opacity = 0.45 * k; } });
       let use = cam;
       if (shot) {
         use = cine; cine.aspect = vw / vh; let lift = 0;
