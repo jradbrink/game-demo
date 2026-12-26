@@ -72,15 +72,16 @@ const wrap = a => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.
 export const LEVELS = {
   easy: { slide: 26, think: 0.62, miss: 2.6, poke: 1.7, pass: 52, shot: 138, eye: 0.5, snap: 0.15, wait: 0.12, goalie: 7, lag: 0.38, react: 0.28, dive: 20, sway: 1.8, reads: 0.12 },
   medium: { slide: 33, think: 0.52, miss: 2.3, poke: 1.25, pass: 60, shot: 150, eye: 0.7, snap: 0.4, wait: 0.2, goalie: 9, lag: 0.24, react: 0.16, dive: 43, sway: 1.4, reads: 0.25 },
-  hard: { slide: 55, think: 0.28, miss: 1.55, poke: 0.45, pass: 68, shot: 184, eye: 0.9, snap: 0.7, wait: 0.28, goalie: 16, lag: 0.12, react: 0.113, dive: 63, sway: 0.95, reads: 0.6 },
+  hard: { slide: 44, think: 0.5, miss: 1.1, poke: 0.9, pass: 68, shot: 184, eye: 1, snap: 0.6, wait: 0.4, goalie: 16, lag: 0.12, react: 0.113, dive: 63, sway: 0.95, reads: 0.6 },
 };
 export const mix = (a, b, k) => Object.fromEntries(Object.keys(a).map(q => [q, a[q] + (b[q] - a[q]) * k]));
 const MATE = { ...LEVELS.medium, goalie: 11.5, lag: 0.195, react: 0.1425, dive: 48.5, sway: 1.175, reads: 0.325 }; // your own goalie against hard: a bit better than medium's, however good theirs gets
 // Winning the puck, in seconds with the stick on it. win: the computer needs this long. grip: the computer keeps it this long against you.
 // win is never under 0.55: a thumb needs about 0.35 to notice the warning and flick.
 // quick: how much longer a shot first time takes him to see. cut: how far off a person's pass a man standing in its way can reach.
-for (const l of Object.values(LEVELS)) Object.assign(l, { quick: 1.2, cut: 0.75 });
-Object.assign(LEVELS.easy, { rim: 0.25, win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { rim: 0.45, win: 0.62, grip: 0.5, jab: 0.7 }); Object.assign(LEVELS.hard, { quick: 1, cut: 1.05, rim: 0.6, win: 0.55, grip: 0.5, jab: 0.64 });
+for (const l of Object.values(LEVELS)) Object.assign(l, { quick: 1.2, cut: 0.75, hold: 0, build: 0 });
+Object.assign(LEVELS.easy, { rim: 0.25, win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { rim: 0.45, win: 0.62, grip: 0.5, jab: 0.7 }); // Hard is clever rather than hurried: he passes until there is a good chance, and the goalies keep the puck instead of spilling it.
+Object.assign(LEVELS.hard, { hold: 1, build: 3, quick: 1, cut: 1.05, rim: 0.6, win: 0.55, grip: 0.5, jab: 0.64 });
 // jab: how much of the fight you win at once when a lunge (a tap) reaches the computer's puck.
 const REACH = 7.2; const LUNGE = REACH + 1.4; // from his peg to a puck he can get his stick on
 // A tap with the puck: a quick shot at the middle, weaker than a flick. first: tapped just as a pass arrives.
@@ -114,7 +115,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     figs, puck: { x: 0, z: 0, vx: 0, vz: 0, y: 0, vy: 0 },
     owner: null, pass: null, shot: null, queued: null,
     score: [0, 0], target: 5, phase: 'ready', timer: 0, stuck: 0, spot: [0, 0], locked: 0, nook: [0, 0], winner: -1, threat: 0, winning: null, lag: [0, 0], clock: 0, since: [0, 0],
-    brains: [null, LEVELS.medium], now: 0, snap: null, plan: ['', ''], held: new Set(), pick: [null, null],
+    brains: [null, LEVELS.medium], now: 0, snap: null, moves: 0, got: 0, plan: ['', ''], held: new Set(), pick: [null, null],
     stats: { pass: [0, 0], caught: [0, 0], shot: [0, 0], steal: [0, 0], time: [0, 0] }, scorer: -1, long: -1,
   };
   const P = g.puck;
@@ -364,7 +365,8 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (g.plan[f.team] === '') g.plan[f.team] = PLANS[Math.floor(rand() * PLANS.length)];
     const plan = g.plan[f.team], d = (f.up * GOAL_Z - f.z) * f.up, tired = ai.hold > 2.2;
     // The centre has the best spot, so he looks for the wings first; from the side a man shoots when he can.
-    const now = f.goalie || d > 48 ? 0 : look(f, b.shot).p, need = b.wait * (plan === 'direct' ? 0.6 : f.i === 3 ? 1.7 : 1) * (plan === 'wide' && f.i > 3 || plan === 'point' && f.i < 3 ? 0.15 : Math.abs(f.x) > 12 ? 0.5 : 1) * (tired ? 0.4 : 1) * (0.6 + rand() * 0.8);
+    // build: how many passes he likes to see before a shot, unless the goal is wide open or the attack is getting old.
+    const now = f.goalie || d > 48 ? 0 : look(f, b.shot).p * (g.moves < b.build && g.clock - g.got < 1.6 * b.build ? 0.3 : 1), need = b.wait * (plan === 'direct' ? 0.6 : f.i === 3 ? 1.7 : 1) * (plan === 'wide' && f.i > 3 || plan === 'point' && f.i < 3 ? 0.15 : Math.abs(f.x) > 12 ? 0.5 : 1) * (tired ? 0.4 : 1) * (0.6 + rand() * 0.8);
     let mate = null, best = -9, there = 0;
     for (const q of mates(f)) if (!q.goalie) {
       const l = Math.hypot(q.x - f.x, q.z - f.z); if (l < 7 || net(f.x, f.z, q.x, q.z)) continue;
@@ -415,7 +417,8 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   }
   function save(f, sh, sp, away) { // smothered if it came straight at him, otherwise steered out in front, where somebody can get it
     f.ai.down = 0.95; f.spread = 0; onEvent('save', f.team);
-    if (Math.abs(away) < 1.5 && rand() < (sp < 150 ? 0.7 : 0.35)) { take(f); return; }
+    const h = g.long >= 0 ? 0 : (g.brains[1] || g.brains[0])?.hold || 0; // hold: both goalies keep more of what they stop, so play settles. Not a goalie's long shot: that one may still spill
+    if (Math.abs(away) < 1.5 + 2 * h && rand() < (sp < 150 ? 0.7 : 0.35) + 0.5 * h) { take(f); return; }
     const a = (0.2 + rand() * 0.65) * (Math.sign(away) || 1), v = 16 + rand() * 14 + sp * 0.05; f.cool = 0.35;
     P.vx = Math.sin(a) * v; P.vz = Math.cos(a) * v * f.up; g.shot = null;
   }
@@ -484,7 +487,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (f.goalie && g.shot && g.shot.team !== f.team && !f.ai.down) onEvent('save', f.team);
     f.hot = g.pass?.to === f ? g.now + 0.35 : 0; // a shot this soon after a pass still counts as first time
     f.deaf = g.pass?.to.team === f.team ? 0 : g.now + TAP.calm + g.lag[f.team];
-    if (g.last?.team !== f.team) g.plan[f.team] = '';
+    if (g.last?.team !== f.team) { g.plan[f.team] = ''; g.moves = 0; g.got = g.clock; } else if (g.last !== f) g.moves++;
     g.owner = f; g.pass = g.shot = null; g.last = f; g.long = -1; f.grab = 0.12; f.calm = (won ? CALM * 2 : CALM) + g.lag[f.team] * LATE.calm; g.winning = null; g.threat = 0; f.spin = f.rel = null; f.press = false; f.lunge = 0; f.pendSlide *= 0.3;
     const b = g.brains[f.team]; f.ai.t = b ? b.think * (0.6 + rand() * 0.8) : 0; f.ai.hold = 0; f.ai.s = f.s + 4;
     if (!won) onEvent('catch', speed);

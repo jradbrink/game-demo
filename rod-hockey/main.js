@@ -1,5 +1,6 @@
 // Menus, matches, touch, keyboard and sound.
 import { createGame, LEVELS, mix } from './sim.js';
+const VERSION = '0.18.0'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';
@@ -137,7 +138,7 @@ function finish(w) {
 }
 $('next').onclick = () => onNext?.(); $('cancel').onclick = () => onCancel?.(); $('solo').onclick = () => play('single'); $('online').onclick = openOnline;
 const resume = () => { wake(); paused = false; if (net) net.paused = false; $('menu').hidden = true; refit(); };
-const pause = () => { if (!attract && !paused && g.phase !== 'over') { paused = true; if (net) { net.paused = true; net.tick(1); } if (hiss) hiss.gain.value = 0; screen({ head: 'Paused', sub: howsLine(), how: true, level: mode === 'single', next: ['Keep playing', resume], cancel: ['Leave the match', home] }); } };
+const pause = () => { if (!attract && !paused && g.phase !== 'over') { paused = true; if (net) { net.paused = true; net.tick(1); } if (hiss) hiss.gain.value = 0; screen({ head: 'Paused', sub: [`Version ${VERSION}`, howsLine()].filter(Boolean).join('. '), how: true, level: mode === 'single', next: ['Keep playing', resume], cancel: ['Leave the match', home] }); } };
 $('pause').onclick = pause; document.addEventListener('visibilitychange', () => document.hidden && pause());
 const setLevel = l => { level = l; store.set('rod-level', l); for (const b of $('level').children) b.setAttribute('aria-pressed', b.dataset.l === l); if (!attract && mode === 'single') g.brains[1] = LEVELS[l]; };
 $('level').onclick = e => { const l = e.target.dataset.l; if (l) setLevel(l); };
