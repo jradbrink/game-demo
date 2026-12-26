@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SIZE, W, L, CORNER, GOAL_Z, GOAL_HALF, GOAL_DEPTH, PUCK_R } from './sim.js';
+import { dark } from './teams.js';
+import { SKATER, GOALIE, PAINTS } from './figures.js';
 
 const NUMBERS = [[1, 4, 7, 21, 13, 10], [30, 5, 3, 19, 8, 27]];
 const ROD_X = [-1.6, -12.2, 7.6, 3.4, -20, 16.2];
@@ -76,71 +77,26 @@ function woodTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); return t;
 }
 
-// ---------- a moulded plastic player, facing -z, stick on his right ----------
-// k: how finely it is moulded. The blurred reflection in the ice gets a coarse one.
-function playerGeometry(T, goalie, k = 1) {
-  const n = v => Math.max(6, Math.round(v * k));
-  const parts = [], col = new THREE.Color();
-  const put = (g, colour, m) => {
-    g = g.index ? g.toNonIndexed() : g; if (m) g.applyMatrix4(m);
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    col.set(colour); const n = g.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.toArray(a, i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g);
-  };
-  const V = (x, y, z) => new THREE.Vector3(x, y, z), up = V(0, 1, 0);
-  const limb = (a, b, r0, r1, c) => { // tapered, with round ends
-    const d = b.clone().sub(a), len = d.length(), q = new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize());
-    put(new THREE.CylinderGeometry(r1, r0, len, n(14), 1, true), c, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, V(1, 1, 1)));
-    put(new THREE.SphereGeometry(r0, n(14), k < 1 ? 4 : 8), c, new THREE.Matrix4().makeTranslation(a)); put(new THREE.SphereGeometry(r1, n(14), k < 1 ? 4 : 8), c, new THREE.Matrix4().makeTranslation(b));
-  };
-  const blob = (p, s, c, rx = 0) => put(new THREE.SphereGeometry(1, n(20), k < 1 ? 6 : 14), c, new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), s));
-  const box = (p, s, c, r = 0.15, e = [0, 0, 0]) => put(k < 1 ? new THREE.BoxGeometry(s.x, s.y, s.z) : new RoundedBoxGeometry(s.x, s.y, s.z, 2, Math.min(r, s.x / 2.1, s.y / 2.1, s.z / 2.1)), c, new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(...e)), V(1, 1, 1)));
-  const boot = '#14171a', steel = '#c9d0d4', skin = '#e9b48c', wood = '#d9a45a', tape = '#17191c';
-
-  put(new THREE.CylinderGeometry(0.62, 0.72, 0.5, 20), '#2a2e33', new THREE.Matrix4().makeTranslation(0, 0.27, 0)); // peg
-  if (!goalie) {
-    for (const s of [-1, 1]) {
-      const z = s * 0.35;
-      box(V(s * 0.72, 0.28, z - 0.1), V(0.16, 0.3, 1.9), steel, 0.06);
-      box(V(s * 0.72, 0.68, z - 0.1), V(0.62, 0.55, 1.6), boot, 0.24);
-      limb(V(s * 0.72, 0.95, z + 0.2), V(s * 0.66, 2.0, z - 0.25), 0.4, 0.46, T.shirt);
-      limb(V(s * 0.72, 1.32, z + 0.04), V(s * 0.7, 1.55, z - 0.06), 0.47, 0.48, T.trim);
-      limb(V(s * 0.66, 2.1, z - 0.3), V(s * 0.45, 3.1, 0.35), 0.58, 0.72, T.pants);
-    }
-    blob(V(0, 3.15, 0.4), V(1.12, 0.72, 0.85), T.pants);
-    blob(V(0, 4.15, 0.02), V(1.24, 1.35, 0.92), T.shirt, -0.36);
-    blob(V(0, 3.42, 0.28), V(1.2, 0.34, 0.9), T.trim, -0.36);
-    blob(V(0, 4.85, -0.25), V(1.55, 0.62, 0.8), T.shirt, -0.3); // shoulders
-    limb(V(1.35, 4.85, -0.2), V(1.75, 3.8, -0.45), 0.5, 0.42, T.shirt); limb(V(1.75, 3.8, -0.45), V(1.42, 3.05, -1.05), 0.42, 0.36, T.shirt);
-    limb(V(1.7, 3.62, -0.6), V(1.62, 3.42, -0.75), 0.43, 0.42, T.trim);
-    limb(V(-1.35, 4.85, -0.25), V(-1.3, 4.0, -1.0), 0.5, 0.42, T.shirt); limb(V(-1.3, 4.0, -1.0), V(0.3, 4.0, -1.35), 0.42, 0.36, T.shirt);
-    limb(V(-0.9, 4.0, -1.1), V(-0.65, 4.0, -1.15), 0.43, 0.42, T.trim);
-    blob(V(1.38, 2.9, -1.2), V(0.48, 0.42, 0.5), boot); blob(V(0.62, 4.0, -1.4), V(0.46, 0.44, 0.48), boot);
-    limb(V(0.45, 4.35, -1.32), V(1.3, 0.55, -2.0), 0.17, 0.17, wood);
-    box(V(1.3, 0.48, -2.95), V(0.34, 0.72, 2.6), tape, 0.12); box(V(1.3, 0.5, -1.75), V(0.3, 0.6, 0.7), wood, 0.1);
-    blob(V(0, 5.75, -0.6), V(0.62, 0.7, 0.66), skin);
-    blob(V(0, 5.98, -0.5), V(0.76, 0.66, 0.84), T.helmet); box(V(0, 5.98, -1.15), V(1.05, 0.2, 0.42), T.helmet, 0.09);
-    box(V(0, 5.72, -1.18), V(0.92, 0.3, 0.12), '#3d4a55', 0.05);
-  } else {
-    for (const s of [-1, 1]) {
-      box(V(s * 0.95, 0.3, 0), V(0.5, 0.4, 1.7), boot, 0.18);
-      box(V(s * 1.0, 1.6, -0.55), V(1.35, 2.7, 0.6), '#f4efe2', 0.26, [-0.12, 0, s * -0.1]); // pads
-      for (const y of [0.9, 1.6, 2.3]) box(V(s * 1.0, y, -0.86 - (y - 1.6) * 0.1), V(1.2, 0.16, 0.16), T.trim, 0.07);
-      limb(V(s * 0.9, 1.4, 0.1), V(s * 0.6, 2.9, 0.3), 0.6, 0.75, T.pants);
-    }
-    blob(V(0, 3.0, 0.3), V(1.35, 0.8, 0.95), T.pants); blob(V(0, 4.1, 0.05), V(1.5, 1.4, 1.05), T.shirt, -0.2);
-    blob(V(0, 3.35, 0.2), V(1.46, 0.34, 1.02), T.trim, -0.2);
-    limb(V(1.35, 4.7, 0), V(2.1, 3.4, -0.6), 0.58, 0.5, T.shirt); limb(V(-1.35, 4.7, 0), V(-2.15, 3.5, -0.6), 0.58, 0.5, T.shirt);
-    box(V(2.0, 2.9, -0.95), V(1.1, 1.4, 0.4), '#f4efe2', 0.16); blob(V(-2.2, 3.2, -0.95), V(0.78, 0.86, 0.42), '#7b4a23');
-    limb(V(1.95, 3.6, -1.1), V(1.9, 0.7, -1.3), 0.2, 0.2, wood); box(V(1.9, 0.55, -2.1), V(0.4, 0.85, 2.7), wood, 0.13);
-    blob(V(0, 5.6, -0.3), V(0.82, 0.86, 0.86), T.helmet);
-    for (const y of [5.3, 5.52, 5.74]) box(V(0, y, -1.02), V(1.0, 0.07, 0.28), '#3a4046', 0.03);
-    for (const x of [-0.32, 0, 0.32]) box(V(x, 5.52, -1.1), V(0.07, 0.62, 0.12), '#3a4046', 0.03);
-  }
-  return mergeGeometries(parts);
+// ---------- the painted players, sculpted in sculpt/sculpt.py ----------
+const raw = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer, attr = (A, b, n, norm) => new THREE.BufferAttribute(new A(raw(b)), n, norm);
+function solid(d) { // positions and normals are the same for every man, only the paint differs
+  const p = Float32Array.from(new Int16Array(raw(d.p)), v => v / 4000), g = { position: new THREE.BufferAttribute(p, 3), normal: attr(Int8Array, d.n, 3, true), index: attr(Uint16Array, d.i, 1) };
+  if (d.c) { g.paint = new Uint8Array(raw(d.c)); g.open = new Uint8Array(raw(d.o)); } if (d.u) g.uv = attr(Float32Array, d.u, 2); return g;
 }
-const numberTexture = (n, colour) => texture(canvas(128, 128, c => { c.fillStyle = colour; c.font = '800 118px "Barlow Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n, 64, 70); }));
+const shell = s => { const g = new THREE.BufferGeometry(); g.setIndex(s.index); g.setAttribute('position', s.position); g.setAttribute('normal', s.normal); if (s.uv) g.setAttribute('uv', s.uv); return g; };
+const FIGS = [SKATER, GOALIE].map(q => ({ full: solid(q.full), coarse: solid(q.coarse), marks: solid(q.marks) }));
+const SKINS = ['#eeb491', '#eab08b', '#a9704c', '#f0bb99', '#e6a982', '#c78d64', '#efb794', '#7d5139', '#ecb08c', '#e8ad88', '#f1bf9f', '#d69d74'];
+function painted(s, T, id) { // moulded in the team's two colours, a bare face and a steel stick
+  const gear = T.pants === T.shirt ? T.trim : T.pants; // always two colours
+  const C = { shirt: T.shirt, trim: T.trim, pants: T.pants, helmet: T.helmet, skin: SKINS[id], steel: '#c3cbd1', glove: gear, boots: gear, wood: '#e3a878', vent: '#0b0d10' };
+  const col = PAINTS.map(n => new THREE.Color(C[n])), a = new Float32Array(s.paint.length * 3); for (let i = 0; i < s.paint.length; i++) { const c = col[s.paint[i]], o = 0.36 + 0.64 * s.open[i] / 255; a[i * 3] = c.r * o; a[i * 3 + 1] = c.g * o; a[i * 3 + 2] = c.b * o; }
+  const g = shell(s); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); const at = PAINTS.indexOf('steel'); g.setAttribute('metal', new THREE.BufferAttribute(Float32Array.from(s.paint, k => k === at ? 1 : 0), 1)); return g;
+}
+// The print on the back: country and number.
+const marksTexture = (n, T) => texture(canvas(256, 256, c => {
+  c.fillStyle = dark(T.shirt) ? '#f4f3ee' : '#14181d'; c.textAlign = 'center'; c.textBaseline = 'middle'; const font = px => { c.font = `800 ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`; };
+  font(44); c.fillText(T.name.toUpperCase(), 128, 30, 200); font(232); c.fillText(n, 128, 152, 226);
+}));
 
 export function createView(el, g) {
   const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, powerPreference: 'high-performance' });
@@ -198,23 +154,26 @@ export function createView(el, g) {
     const q = new THREE.LatheGeometry(pr.map(([x, y]) => new THREE.Vector2(x, y)), 20); q.rotateX(Math.PI / 2); return q;
   })();
   const markG = new THREE.BoxGeometry(0.36, 0.2, 6); markG.translate(0, 1.25, 3.6);
-  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.3 }), mirror = new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' }), none = new THREE.BufferGeometry();
+  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.3 }), mirror = new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' }), none = new THREE.BufferGeometry();
+  const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  plastic.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float metal; varying float vMetal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = metal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMetal;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.85 * vMetal; roughnessFactor = mix(roughnessFactor, 0.3, vMetal);'); };
   const men = g.figs.map(f => {
     const m = add(none, plastic), im = new THREE.Mesh(none, mirror); m.scale.setScalar(SIZE); im.scale.set(SIZE, -SIZE, SIZE); scene.add(im); m.rotation.order = im.rotation.order = 'YXZ';
-    const no = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }));
-    no.position.set(0, 4.25, f.goalie ? 1.12 : 1.0); no.rotation.x = -0.3; m.add(no);
+    const F = FIGS[f.goalie ? 1 : 0], no = new THREE.Mesh(shell(F.marks), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); no.receiveShadow = true; m.add(no);
+    const sh = new THREE.Mesh(none, ghost); sh.castShadow = true; m.castShadow = false; m.add(sh); // a simpler twin throws the shadow
     const s = f.team ? -1 : 1, rod = new THREE.Group(), kn = std('#fff', 0.65), mk = std('#fff', 0.5), grip = new THREE.Mesh(gripG, kn), bar = new THREE.Mesh(rodG, steel), mark = new THREE.Mesh(markG, mk);
     for (const q of [grip, bar]) q.castShadow = true; rod.add(grip, bar, mark); rod.position.set(ROD_X[f.i] * s, ROD_H, 0); rod.rotation.order = 'YXZ'; rod.rotation.y = f.team ? Math.PI : 0; scene.add(rod);
     add(new THREE.CylinderGeometry(0.75, 0.75, 0.5, 16).rotateX(Math.PI / 2), std('#5b6269', 0.35, 0.8), ROD_X[f.i] * s, ROD_H, s * (L / 2 + 2.2));
-    return { m, im, no, rod, kn, mk, bar, sway: 0, hit: 0, force: 0, tilt: 0, tv: 0 };
+    return { m, im, no, sh, rod, kn, mk, bar, sway: 0, hit: 0, force: 0, tilt: 0, tv: 0 };
   });
-  let kit = [], geos = [];
+  let kit = [];
   function dress(two) { // put both teams in their colours
     if (kit[0] === two[0] && kit[1] === two[1]) return;
-    kit = two; geos.flat().forEach(q => q.dispose()); geos = two.map(T => [playerGeometry(T, false), playerGeometry(T, true), playerGeometry(T, false, 0.5), playerGeometry(T, true, 0.5)]);
+    kit = two;
     g.figs.forEach((f, i) => {
-      const T = two[f.team], q = men[i]; q.m.geometry = geos[f.team][f.goalie ? 1 : 0]; q.im.geometry = geos[f.team][f.goalie ? 3 : 2];
-      q.no.material.map?.dispose(); q.no.material.map = numberTexture(NUMBERS[f.team][f.i], T.trim); q.no.material.needsUpdate = true;
+      const T = two[f.team], q = men[i], F = FIGS[f.goalie ? 1 : 0]; q.m.geometry.dispose(); q.im.geometry.dispose(); q.m.geometry = painted(F.full, T, i); q.im.geometry = q.sh.geometry = painted(F.coarse, T, i);
+      q.no.material.map?.dispose(); q.no.material.map = marksTexture(NUMBERS[f.team][f.i], T); q.no.material.needsUpdate = true;
       q.kn.color.set(T.shirt); q.mk.color.set(T.trim);
     });
   }
@@ -322,7 +281,7 @@ export function createView(el, g) {
     shake(v) { if (!calm) shake = Math.max(shake, v); },
     jolt(f, v) { if (!calm) men[f.id].tv += v; }, // knocks him on his peg
     lunge(f) { const q = men[f.id]; q.hit = 0.3; q.force = 0.7; if (!calm) q.tv -= 7; }, // he throws himself forward
-    swayOf: f => men[f.id].sway,
+    swayOf: f => (f.goalie ? 1 : -1) * (men[f.id].sway),
     wave(x, z, t, size = 1) { const w = waves[wn++ % waves.length]; w.t = 1; w.size = size; w.position.set(x, 0.1, z); w.u.base.value.copy(t < 0 ? WHITE : colourOf(t)); },
     lamp(t) { flash[t ? 1 : 0] = 2.4; },
     party(t, n = 110) { const T = kit[t], z = t ? GOAL_Z : -GOAL_Z; for (const x of [-9, 9]) burst(x, 3, z, n / 2, 26, 62, 1.1, 2.6, [T.shirt, T.trim, '#ffffff', '#ffc814'], 45); },
@@ -337,7 +296,7 @@ export function createView(el, g) {
     draw(dt, active, now, aim, shot) {
       const replay = !!shot?.replay, own = replay ? null : g.owner; time += dt; swings(dt, replay ? null : aim);
       for (let i = 0; i < men.length; i++) {
-        const f = g.figs[i], { m, im, rod, kn, bar, sway, tilt } = men[i], [x, z, a, s] = now.figs[i], q = f.team ? -1 : 1, y = replay ? a : a + sway, lean = replay ? 0 : tilt; m.position.set(x, 0, z); m.rotation.set(lean, y, 0); im.position.set(x, 0, z); im.rotation.set(-lean, y, 0); if (f.goalie) m.scale.x = im.scale.x = SIZE * (1 + 0.25 * (f.spread || 0)); // set for a shot, he makes himself wide
+        const f = g.figs[i], { m, im, rod, kn, bar, sway, tilt } = men[i], [x, z, a, s] = now.figs[i], q = f.team ? -1 : 1, y = replay ? a : a + sway * (f.goalie ? 1 : -1), /* a skater has his stick on the left, a goalie on the right */ lean = replay ? 0 : tilt; m.position.set(x, 0, z); m.rotation.set(lean, y, 0); im.position.set(x, 0, z); im.rotation.set(-lean, y, 0); if (f.goalie) m.scale.x = im.scale.x = SIZE * (1 + 0.25 * (f.spread || 0)); // set for a shot, he makes himself wide
         rod.position.z = q * (L / 2 + 2.2 + (1 - s / f.path.len) * 6 * (f.goalie ? 0.4 : 1)); rod.rotation.z = -(y - f.face); bar.scale.z = Math.abs(rod.position.z) - L / 2 - 1; // the rod ends inside the housing, so it can't show through the ice
         kn.emissive.copy(kn.color); kn.emissiveIntensity = active[f.team] === f ? 0.5 : 0;
       }

@@ -27,7 +27,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #menu{position:absolute;left:0;right:0;bottom:0;padding:18px max(20px,calc(50vw - 230px)) calc(var(--b) + 18px);background:var(--blue);border-top:6px solid var(--gold);max-height:calc(100% - var(--t) - 20px);overflow:auto;touch-action:pan-y;opacity:.995}
 #menu h1{margin:0 0 8px;font-weight:800;font-size:46px;line-height:.95}
 #menu p{margin:0 0 12px;font-size:19px}
-#how{margin:0 0 14px;padding:0;list-style:none;font-size:19px}#how li{padding:2px 0}#how b{color:var(--gold);font-weight:800}
+#how{margin:0 0 14px;padding:0;list-style:none;font-size:19px}#how li{padding:2px 0}#how .credit{font-size:13px;opacity:.7;padding-top:8px;overflow-wrap:anywhere}#how b{color:var(--gold);font-weight:800}
 #teams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
 #teams button{background:#072c60;border-radius:10px;padding:6px 0 4px;font-size:clamp(13px,3.7vw,16px);line-height:1.1;border:3px solid transparent}
 #teams button[aria-pressed=true]{border-color:var(--gold);background:#1a57ad}#teams svg{display:block;margin:0 auto 2px;width:42px;height:36px}
@@ -53,7 +53,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <h1 id="head">Rod hockey</h1><p id="sub">Choose your team</p>
 <div id="teams" role="group" aria-label="Your team"></div>
 <ol id="road" hidden></ol><div id="stats" hidden></div><div id="people" hidden></div>
-<ul id="how" hidden><li><b>Slide up or down</b> to skate</li><li><b>Flick</b> at a team-mate to pass, at the goal to shoot. No need to lift your thumb</li><li><b>Or drag sideways slowly</b> to aim, then let go</li><li><b>Tap to go for it.</b> With the puck you shoot. Without it you lunge, and more taps fight harder</li><li><b>Tap as a pass arrives</b> for a harder shot</li></ul>
+<ul id="how" hidden><li><b>Slide up or down</b> to skate</li><li><b>Flick</b> at a team-mate to pass, at the goal to shoot. No need to lift your thumb</li><li><b>Or drag sideways slowly</b> to aim, then let go</li><li><b>Tap to go for it.</b> With the puck you shoot. Without it you lunge, and more taps fight harder</li><li><b>Tap as a pass arrives</b> for a harder shot</li><li class="credit">Skater adapted from “STIGA HOCKEY PLAYER” by MAVRIS (thingiverse.com/thing:6898521), CC BY-SA</li></ul>
 <div class="go"><button id="next" class="main">Play the cup</button><div class="seg" id="level" role="group" aria-label="Computer strength"><button data-l="easy">Easy</button><button data-l="medium">Medium</button><button data-l="hard">Hard</button></div><button id="cancel" hidden>Main menu</button><div class="pair" id="more"><button id="solo">Single match</button><button id="online">Play a friend</button></div></div></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module" src="main.js"></script>

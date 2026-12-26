@@ -1,0 +1,5 @@
+STIGA HOCKEY PLAYER by MAVRIS on Thingiverse: https://www.thingiverse.com/thing:6898521
+Licensed under Creative Commons - Attribution - Share Alike.
+
+Changed for Rod hockey: smoothed, simplified, turned, coloured by region, given a flat steel blade (sculpt.py, solid.py).
+The skater in figures.js is adapted from this model and is shared under the same licence.

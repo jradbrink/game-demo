@@ -25,3 +25,12 @@ Online play uses the `room` and `user` capabilities of a Claude artifact, so it 
 Serve the folder as static files over https (GitHub Pages is enough). "Play a friend" makes a link with a secret code; whoever opens it first gets the other side of the table. No accounts.
 
 `web.js` lets the phones look each other up at public MQTT relays (`RELAYS`), then connects them directly with WebRTC. If a network blocks that, the relay carries the match. Everything sent through a relay is encrypted with the code. Inside Claude the game uses Claude's own room instead.
+
+## The figures
+
+`figures.js` is made by `sculpt/sculpt.py` (numpy, scipy, scikit-image, fast-simplification): `cd sculpt && python3 sculpt.py .035`.
+
+- **Skater:** adapted from [STIGA HOCKEY PLAYER by MAVRIS](https://www.thingiverse.com/thing:6898521), licensed Creative Commons Attribution-ShareAlike. Smoothed, simplified, turned, coloured by region and given a flat steel blade. The adapted skater in `figures.js` is shared under the same licence. The licence covers MAVRIS's model; it says nothing about Stiga's own rights in the figure or the name.
+- **Goalie:** our own.
+
+Colours come from `teams.js`. Earlier figures (v0.9.0 painted, v0.10.0 our own classic skater) are in the git history.
