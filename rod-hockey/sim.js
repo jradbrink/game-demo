@@ -80,6 +80,8 @@ export const mix = (a, b, k) => Object.fromEntries(Object.keys(a).map(q => [q, a
 Object.assign(LEVELS.easy, { win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { win: 0.62, grip: 0.5, jab: 0.7 }); Object.assign(LEVELS.hard, { win: 0.57, grip: 0.5, jab: 0.64 });
 // jab: how much of the fight you win at once when a lunge (a tap) reaches the computer's puck.
 const REACH = 7.2; const LUNGE = REACH + 1.4; // from his peg to a puck he can get his stick on
+// A tap with the puck: a quick shot at the middle, weaker than a flick. first: tapped just as a pass arrives.
+const TAP = { speed: 150, first: 150, early: 112, side: 2.8, wide: 2.6, time: 0.3, calm: 0.4, pause: 0.42 }; // calm, pause: after winning the puck, taps count again only once the tapping has stopped
 const DUEL = 0.5; // person against person
 // Online, one player sees everything g.lag seconds late. These even that out: longer peace after a catch, a slower fight for
 // his puck, a quicker one when he goes for yours. Tuned with test/net.mjs until neither side had the edge.
@@ -88,6 +90,7 @@ const CALM = 0.35; // after a catch nobody can touch the puck for this long
 // How far along his slot each man likes to stand (goalie, two defenders, centre, two wings).
 const ATTACK = [0.5, 0.6, 0.55, 0.78, 0.52, 0.58], DEFEND = [0.5, 0.22, 0.22, 0.27, 0.18, 0.18];
 
+export const TAPS = TAP; // for tuning in test/tap.mjs
 export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   const figs = [];
   for (let team = 0; team < 2; team++) SLOTS.forEach((c, i) => {
@@ -119,7 +122,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   };
 
   function place(f) { const [x, z] = f.path.at(f.s); f.x = x; f.z = z; }
-  function reset(f) { f.s = f.home; f.a = f.face; f.vs = f.w = f.pendSlide = f.cool = f.grab = f.v = f.hand = f.calm = f.rest = f.tired = f.lunge = f.spread = f.hot = 0; f.jab = false; f.spin = f.rel = null; f.press = false; f.ai = { t: 0, rest: 0, hold: 0, off: 0 }; place(f); }
+  function reset(f) { f.s = f.home; f.a = f.face; f.vs = f.w = f.pendSlide = f.cool = f.grab = f.v = f.hand = f.calm = f.rest = f.tired = f.lunge = f.spread = f.hot = f.deaf = 0; f.jab = false; f.spin = f.rel = null; f.press = false; f.ai = { t: 0, rest: 0, hold: 0, off: 0 }; place(f); }
   figs.forEach(reset);
   const letGo = () => { g.threat = 0; g.winning = null; g.owner = g.pass = g.shot = null; for (const f of figs) f.rel = null; };
 
@@ -182,6 +185,21 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     else send(f, r.x, r.z, 80 + 80 * power, null, false);
     return r.kind;
   };
+  // A tap: go for it. Without the puck he lunges, with it he shoots, and if a pass is coming he shoots first time.
+  g.tap = f => {
+    if (g.phase !== 'play') return null;
+    const next = g.owner === f ? f.rel?.to : g.pass?.to === f ? f : null; if (next) { g.queued = { f: next, tap: g.now, t: 1.3 }; return 'queued'; }
+    if (g.owner !== f) { g.poke(f); return 'poke'; } if (f.rel) return null;
+    if (g.now < f.deaf) { f.deaf = Math.max(f.deaf, g.now + TAP.pause); return null; } // still tapping from the fight for it
+    return strikeTap(f, g.now < f.hot);
+  };
+  function strikeTap(f, first, early) { // early: he tapped long before the pass came, so it is a hurried one
+    const m = !f.goalie && mouth(f); if (m) { const k = figs[f.team ? 0 : 6]; /* a little to the side he leaves open, not into the corner */ g.shootAt(f, clamp((early ? 0 : k.x > 0 ? -TAP.side : TAP.side) * (first ? 0.6 : 1) + (rand() + rand() - 1) * TAP.wide, ...m), first ? TAP.first * 1.15 : early ? TAP.early : TAP.speed); f.rel.quick = first; return 'shot'; }
+    let to = null, bs = -1e9; for (const q of mates(f)) { // a goalie can't shoot, nor can a man beside the net: to whoever is free
+      if (q.goalie || net(f.x, f.z, q.x, q.z)) continue; const near = Math.min(...figs.map(o => o.team === f.team ? 9 : gap(o.x, o.z, f.x, f.z, q.x, q.z))), s = Math.min(near, 5) + (q.z - f.z) * f.up * 0.03; if (s > bs) { bs = s; to = q; }
+    }
+    if (!to) return g.flick(f, -f.x, f.up * 20, 0.4); g.passTo(f, to); return 'pass';
+  }
   // The part of the goal a man can hit from where he stands: from the side, the near post is in the way.
   function mouth(f) {
     const z = f.up * GOAL_Z, m = GOAL_HALF - 1.45, near = Math.sign(f.x) * GOAL_HALF; if ((z - f.z) * f.up < 2) return null;
@@ -425,12 +443,13 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (g.pass?.to === f) g.stats.caught[f.team]++;
     if (f.goalie && g.shot && g.shot.team !== f.team && !f.ai.down) onEvent('save', f.team);
     f.hot = g.pass?.to === f ? g.now + 0.35 : 0; // a shot this soon after a pass still counts as first time
+    f.deaf = g.pass?.to.team === f.team ? 0 : g.now + TAP.calm + g.lag[f.team];
     if (g.last?.team !== f.team) g.plan[f.team] = '';
     g.owner = f; g.pass = g.shot = null; g.last = f; f.grab = 0.12; f.calm = (won ? CALM * 2 : CALM) + g.lag[f.team] * LATE.calm; g.winning = null; g.threat = 0; f.spin = f.rel = null; f.press = false; f.lunge = 0; f.pendSlide *= 0.3;
     const b = g.brains[f.team]; f.ai.t = b ? b.think * (0.6 + rand() * 0.8) : 0; f.ai.hold = 0; f.ai.s = f.s + 4;
     if (!won) onEvent('catch', speed);
     const q = g.queued; g.queued = null; // meant for this pass only, not for the next time he has the puck
-    if (q?.f === f) { g.quick = true; g.flick(f, q.dx, q.dz, q.power); g.quick = false; }
+    if (q?.f === f && q.tap !== undefined) { const on = g.now - q.tap < TAP.time + g.lag[f.team]; strikeTap(f, on, !on); } else if (q?.f === f) { g.quick = true; g.flick(f, q.dx, q.dz, q.power); g.quick = false; }
   }
   function tryCatch() {
     const sp = Math.hypot(P.vx, P.vz); let best = null, bd = 1e9;

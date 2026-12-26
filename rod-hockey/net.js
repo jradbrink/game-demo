@@ -42,7 +42,7 @@ function turned(e, v) { // what happened, as seen from the other end
 }
 
 export function createMatch(link, g, { host, peer, happened, now = () => performance.now() / 1000 }) {
-  const P = g.puck, real = { push: g.push, flick: g.flick, poke: g.poke, active: g.active };
+  const P = g.puck, real = { push: g.push, flick: g.flick, poke: g.poke, tap: g.tap, active: g.active };
   let since = 0, heard = now(), said = {}, over = false, game = 1, again = 0;
   const net = { host, link, paused: false, far: { paused: false, again: 0, bye: false }, get quiet() { return now() - heard; }, get game() { return game; } };
   const say = o => { said = { ...said, ...o }; link.presence({ rod: said }).catch(() => {}); };
@@ -63,6 +63,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
         if (!Array.isArray(c)) continue; const f = g.figs[6 + (num(c[1], 0, 5) | 0)];
         if (c[0] === 'p') real.push(f, num(c[2], -24, 24));
         else if (c[0] === 'f' && (g.owner === f || g.pass?.to === f)) real.flick(f, -num(c[2], -1e3, 1e3), -num(c[3], -1e3, 1e3), num(c[4], 0, 1));
+        else if (c[0] === 's') real.tap(f);
         else if (c[0] === 'k') real.poke(f);
       }
     }
@@ -90,6 +91,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
     g.active = t => g.pick[t] || g.figs[t * 6 + 3];
     g.push = (f, cm) => { const l = cur[cur.length - 1]; if (l && l[0] === 'p' && l[1] === f.id) l[2] += cm; else command(['p', f.id, cm]); };
     g.poke = f => { if (g.owner?.team !== 0) command(['k', f.id]); };
+    g.tap = f => { if (g.owner !== f && g.pass?.to !== f) { g.poke(f); return 'poke'; } command(['s', f.id]); return g.owner === f ? f.goalie ? 'pass' : 'shot' : 'queued'; };
     g.flick = (f, x, z, power) => { if (g.owner !== f && g.pass?.to !== f) { g.poke(f); return 'poke'; } const l = Math.hypot(x, z) || 1; command(['f', f.id, r2(x / l * 100), r2(z / l * 100), r2(power)]); return g.owner === f ? g.read(f, x, z).kind : 'queued'; };
   }
   function send(hold) {

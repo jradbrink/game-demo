@@ -131,7 +131,7 @@ export function createHand(thumb, t0, x0, y0) {
     if (still < 50 && s.d > 18 && s.ms < 170 && s.v > 0.75 && !inward && (had || tilt > 0.9)) fire(out, s);
     else if (h.aim) { // fingers roll as they lift: use the line as it was a moment before
       const a = seen.findLast(q => time - q.t >= 45) || seen[0]; if (h.aim.l > 20 && Math.hypot(x - ax, y - ay) > 18) out.push(['flick', a.dx, a.dy, a.power, true]);
-    } else if (far < 10 && time - t0 < 280) out.push(['tap']);
+    } else if (far < 10 && time - t0 < (has ? 230 : 280)) out.push(['tap']);
     return out;
   };
   // Another man under the same thumb: carry on from here.

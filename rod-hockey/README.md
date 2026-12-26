@@ -16,7 +16,7 @@ Run it with `npm start`, then open http://localhost:8080. It needs a connection,
 
 ## How it plays
 
-Players catch the puck by themselves and carry it on the stick. Slide a thumb to move and flick towards a team-mate to pass or the goal to shoot. The flick goes off without lifting, so the thumb can stay down. Or drag sideways slowly to aim, then let go. A pass is only picked off by a man who stands in its way. An opponent whose stick stays on the puck wins it after a short fight: slide away or pass before he does. Your own man follows the puck by himself, and a tap makes him lunge for it: taps add up, but a miss leaves him off balance for a moment. Hard shots bounce off players.
+Players catch the puck by themselves and carry it on the stick. Slide a thumb to move and flick towards a team-mate to pass or the goal to shoot. The flick goes off without lifting, so the thumb can stay down. Or drag sideways slowly to aim, then let go. A pass is only picked off by a man who stands in its way. An opponent whose stick stays on the puck wins it after a short fight: slide away or pass before he does. Your own man follows the puck by himself, and a tap makes him lunge for it: taps add up, but a miss leaves him off balance for a moment. Hard shots bounce off players. With the puck, a tap shoots; a tap as a pass arrives is a harder first-time shot (`TAP` in sim.js).
 
 Online play uses the `room` and `user` capabilities of a Claude artifact, so it only works when the game is opened there by people who are signed in and have been given access. `node test/net.mjs` plays two phones over a slow line that loses messages.
 

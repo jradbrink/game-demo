@@ -197,8 +197,8 @@ function online(dt) { // once a frame while playing online
 roomP.then(room => room?.onPeers(({ peers }) => { const n = peers.filter(p => !p.sameTab && p.presence?.rod?.team).length; $('online').textContent = n ? `Play a friend (${n} here)` : 'Play a friend'; }, () => {}));
 
 // ---------- a coach for the first match ----------
-let tapped = store.get('rod-tapped', '') === '1', coach = 3, slid = 0, lost = 0, tipT, said = '';
-const LESSONS = ['slide', 'pass', 'shot'], STEPS = ['Slide up or down to skate', 'Flick at a team-mate to pass', 'Flick at the goal to shoot'], done = new Set();
+let tapped = store.get('rod-tapped', '') === '1', tapShot = store.get('rod-tapshot', '') === '1', coach = 3, slid = 0, lost = 0, tipT, said = '';
+const LESSONS = ['slide', 'pass', 'shot'], STEPS = ['Slide up or down to skate', 'Flick at a team-mate to pass', 'Tap to shoot'], done = new Set();
 function tip(s, ms) { const t = $('tip'); if (s !== said || t.hidden) { said = s; t.firstChild.textContent = s; t.hidden = false; t.style.opacity = 1; } clearTimeout(tipT); if (ms) tipT = setTimeout(() => { t.hidden = true; said = ''; }, ms); }
 function learn(k, n = 0) { // in any order: whoever shoots first is not asked to shoot again
   if (coach > 2) return; if (k === 'slide' && (slid += n) < 60) return;
@@ -207,6 +207,7 @@ function learn(k, n = 0) { // in any order: whoever shoots first is not asked to
 }
 const teach = dt => { // someone who can't get a flick to work is shown the slow way
   if (g.phase !== 'play') return; if (!tapped && g.owner?.team === 1) { tip('Tap to lunge for the puck', 1200); return; }
+  if (coach > 2 && !tapShot && g.owner?.team === 0 && !g.owner.goalie && g.owner.z < 0) { tip('Tap to shoot', 1200); return; }
   if (coach > 2) return; const mine = g.owner?.team === 0, step = g.owner?.goalie ? 1 : coach; /* a goalie can only pass */ if (mine) lost += dt;
   tip(!mine ? 'Slide to the puck to win it' : step && lost > 7 ? 'Or drag slowly to aim, then let go' : STEPS[step]);
 };
@@ -248,7 +249,9 @@ function obey(h, list) {
   for (const [what, a, b, power, aimed] of list) {
     if (what === 'slide') { if (!h.f.goalie) g.push(h.f, a); if (h.team === 0 && g.owner === h.f) learn('slide', b); }
     else if (what === 'flick') { if (has(h)) { const [x, z] = aimed ? steady(h, a, b).dir : view.toIce(h.f, a * s, b * s), k = g.flick(h.f, x, z, power); if (h.team === 0) learn(k); } h.aimed = null; }
-    else g.poke(h.f); // a tap, or a sideways flick, lunges for the puck. Does nothing if he has it
+    else if (what === 'tap') { // go for it: a shot with the puck, a lunge without. A tap begun before he had the puck was meant as a lunge
+      if (has(h) && !h.began) continue; const k = g.tap(h.f); if (h.team === 0 && (k === 'shot' || k === 'queued')) { learn('shot'); if (!tapShot) { tapShot = true; store.set('rod-tapshot', '1'); } }
+    } else g.poke(h.f); // a sideways flick lunges too
   }
 }
 function aiming() {
@@ -263,7 +266,7 @@ c.addEventListener('pointerdown', e => {
 function touch(e) { // a finger starts to steer
   const h = { team: 0 }, p = choose(h.team, e.clientX, e.clientY, h); if (!p) return;
   const side = e.clientX > innerWidth / 2 ? 1 : -1, thumb = thumbs['side' + side] ??= newThumb(side); // left or right thumb, going by where it rests
-  h.hand = createHand(thumb, e.timeStamp, ...own(h, e)); take(h, p); hands.set(e.pointerId, h);
+  h.hand = createHand(thumb, e.timeStamp, ...own(h, e)); take(h, p); h.began = has(h); hands.set(e.pointerId, h);
 }
 c.addEventListener('pointermove', e => { if (live() && waiting.delete(e.pointerId)) touch(e); const h = hands.get(e.pointerId); if (!h || !live()) return; follow(h); obey(h, h.hand.move(e.timeStamp, ...own(h, e), has(h), kind(h))); });
 function lift(e, done) {
