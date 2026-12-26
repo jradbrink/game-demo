@@ -213,7 +213,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     const b = nerve(k), mid = kx ?? k.x, flat = (f.up * GOAL_Z - k.z) * f.up, t = Math.hypot(f.x, d) / speed;
     let p = 0, best = 0;
     for (const x of m) {
-      const at = f.x + (x - f.x) * (1 - flat / d), open = Math.abs(at - mid - (k.team ? -1 : 1) * 0.37) * d / Math.hypot(f.x - x, d) - cover(k, speed) - Math.max(0, t - b.react) * b.dive;
+      const at = f.x + (x - f.x) * (1 - flat / d), open = Math.abs(at - mid) * d / Math.hypot(f.x - x, d) - cover(k, speed) - Math.max(0, t - b.react) * b.dive;
       const q = 1 / (1 + Math.exp(-(open + 0.2) / 0.6)) * 0.8 ** figs.filter(o => o.team !== f.team && !o.goalie && gap(o.x, o.z, f.x, f.z, x, f.up * GOAL_Z) < 2.4).length;
       if (q > p) { p = q; best = x; }
     }
@@ -354,7 +354,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   // So a pass across, a shot first time or a rebound beats him, and a long shot does not.
   const nerve = f => { const foe = g.brains[1 - f.team]; return g.brains[f.team] || (foe && foe.goalie > LEVELS.medium.goalie ? mix(LEVELS.medium, foe, 0.5) : LEVELS.medium); }; // a person's goalie looks after himself, a bit better against better teams
   const cover = (f, speed) => 3.07 + (f.spread || 0) * 0.85 - clamp((speed - 110) / 110, 0, 1) * 0.45; // half the width he covers: more when set, less against a hard shot
-  const spot = (f, x, z) => { const d = (z + f.up * GOAL_Z) * f.up; return (d < 3 ? Math.sign(x) * 3.4 : clamp(x * 2.4 / d, -2.7, 2.7)) - (f.team ? -1 : 1) * 0.37; };
+  const spot = (f, x, z) => { const d = (z + f.up * GOAL_Z) * f.up; return (d < 3 ? Math.sign(x) * 3.4 : clamp(x * 2.4 / d, -2.7, 2.7)); };
   function goalie(f, b, dt) {
     const ai = f.ai, gz = -f.up * GOAL_Z, near = Math.abs(P.z - gz) < 26, mid = -f.up * (GOAL_Z - 2.7);
     if (g.pass && g.pass !== ai.pass) ai.read = rand() < b.reads ? 0.3 : 0.8 + rand(); // some passes he reads, some he doesn't
@@ -368,7 +368,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (hot) {
       if (!ai.saw) ai.err = (rand() + rand() - 1) * b.sway * (near ? 0.8 : 0.35);
       ai.saw = (ai.saw || 0) + dt;
-      if (ai.saw > b.react * (g.shot?.quick ? 1.2 : 1)) { x = P.x + P.vx * t + ai.err - (f.team ? -1 : 1) * 0.37; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
+      if (ai.saw > b.react * (g.shot?.quick ? 1.2 : 1)) { x = P.x + P.vx * t + ai.err; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
     } else ai.saw = 0;
     // Set and square he makes himself big. Sliding across, or getting up from a save, he can't.
     const big = !ai.down && Math.abs(f.vsWas || 0) < 5 && Math.hypot(P.x, P.z - gz) < 60 ? 1 : 0; f.spread = clamp((f.spread || 0) + clamp(big - (f.spread || 0), -dt * 9, dt * 1.8), 0, 1);
@@ -408,7 +408,8 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     const fx = -Math.sin(f.a), fz = -Math.cos(f.a), rx = -fz, rz = fx, big = (f.spread || 0) * 0.85 - (f.goalie && g.shot ? 0.35 : 0) - (f.goalie && g.shot ? clamp((Math.hypot(P.vx, P.vz) - 110) / 110, 0, 1) * 0.45 : 0), w = f.goalie ? 1 + big : 0;
     const o = (f.goalie ? 1.9 : 1.3) * SIZE + (f.goalie ? big : 0), a = (f.goalie ? 0.8 : 1.1) * SIZE, b = (f.goalie ? 3.4 : 4.2) * SIZE;
     return [[f.x - rx * w, f.z - rz * w, f.x + rx * w, f.z + rz * w, f.goalie ? 0.9 : BODY_R],
-      [f.x + fx * a + rx * o, f.z + fz * a + rz * o, f.x + fx * b + rx * o, f.z + fz * b + rz * o, STICK_R]];
+      f.goalie ? [f.x + fx * 1.7 - rx * (2.0 + big), f.z + fz * 1.7 - rz * (2.0 + big), f.x + fx * 1.7 + rx * (2.0 + big), f.z + fz * 1.7 + rz * (2.0 + big), STICK_R] // a goalie lays his blade across, in front of the pads
+        : [f.x + fx * a + rx * o, f.z + fz * a + rz * o, f.x + fx * b + rx * o, f.z + fz * b + rz * o, STICK_R]];
   }
   function figHit(f) {
     if (f.cool > 0 || g.pass || g.shot?.team === f.team) return 0; // passes and shots slip past team-mates
