@@ -1,6 +1,6 @@
 // Menus, matches, touch, keyboard and sound.
 import { createGame, LEVELS, mix } from './sim.js';
-const VERSION = '0.20.0'; // shown when paused; the same as in package.json
+const VERSION = '0.21.0'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';
@@ -52,6 +52,7 @@ function happened(e, v) { // the rules say what happened, this is how it looks a
   const P = g.puck, spray = (n, s) => view?.burst(P.x, 0.4, P.z, n, s, 18, 0.45, 0.5, SNOW, 90, P.vx * 0.22, P.vz * 0.22);
   if (e === 'stick') { knock(420 + Math.random() * 90, 0.06, Math.min(0.55, v / 230)); if (g.pass) swish(900, 2200, 0.13, 0.12); if (v > 110) { spray(9, 20); view?.shake(v > 170 ? 0.5 : 0.25); } }
   else if (e === 'shot') { const p = v?.power ?? 0.5; knock(150, 0.12, 0.25 + 0.3 * p, 0.9); swish(3200, 700, 0.2, 0.12 + 0.16 * p); spray(4 + 10 * p | 0, 26); if (v?.quick) { tone(880, 0.12, 0.08); view?.wave(P.x, P.z, v.team, 1.2); } }
+  else if (e === 'tip') { knock(760, 0.05, 0.4, 0.3); tone(990, 0.1, 0.07); const f = g.figs[v]; view?.jolt(f, 6); view?.wave(P.x, P.z, f.team, 1); tipped = clock; }
   else if (e === 'wall') { knock(170, 0.09, Math.min(0.55, v / 240)); if (v > 90) view?.shake(0.3); }
   else if (e === 'post') { knock(900, 0.05, Math.min(0.3, v / 300), 0.15); if (v > 45) { for (const [f, k] of [[1240, 1], [1987, 0.6], [3310, 0.35]]) tone(f, 0.7 * k + 0.2, Math.min(0.22, v / 600) * k); view?.burst(P.x, 1, P.z, 14, 30, 24, 0.4, 0.4, SPARK); view?.wave(P.x, P.z, -1, 0.8); view?.shake(0.35); crowd(0.12, 0.9, 520); slow(0.09, 0.3); } }
   else if (e === 'save') { const f = g.figs[v ? 6 : 0]; knock(95, 0.16, 0.5, 0.35); knock(230, 0.06, 0.2, 1); crowd(0.16, 1, v ? 520 : 760); view?.jolt(f, 5); view?.wave(f.x, f.z, v, 1.1); view?.burst(P.x, 1, P.z, 12, 24, 26, 0.5, 0.5, SNOW); view?.shake(0.4); slow(0.12, 0.25); }
@@ -69,13 +70,13 @@ const score = () => { $('s0').textContent = g.score[0]; $('s1').textContent = g.
 function call(s) { if (attract) return; const c = $('call'); c.textContent = s; c.style.fontSize = s.length > 6 ? 'clamp(40px,15vw,90px)' : ''; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); }
 
 // ---------- goals and replays ----------
-let clock = 0, tape = [], scored = 0, film = null;
+let tipped = -9, clock = 0, tape = [], scored = 0, film = null;
 // One frame of the tape. Old frames are written over, so a match makes no rubbish to clear away.
 const blank = () => ({ t: 0, figs: g.figs.map(() => [0, 0, 0, 0]), puck: [0, 0, 0] }), current = blank(), spare = [];
 function snap(q, sway) { q.t = clock; g.figs.forEach((f, i) => { const a = q.figs[i]; a[0] = f.x; a[1] = f.z; a[2] = f.a + f.look + (sway ? view.swayOf(f) : 0); a[3] = f.s; }); q.puck[0] = g.puck.x; q.puck[1] = g.puck.y; q.puck[2] = g.puck.z; return q; }
 function goal(t) {
   view?.lamp(t); if (attract) return;
-  score(); call(g.long === t ? 'Goalie goal!' : 'Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
+  score(); call(g.long === t ? 'Goalie goal!' : clock - tipped < 0.6 ? 'Tipped in!' : 'Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
 }
 // When the goal was struck: the last time the puck was at the stick of a man of the scoring team, or a while before it went in.
 function struck() {
