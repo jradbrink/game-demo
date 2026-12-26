@@ -86,11 +86,14 @@ const DUEL = 0.5; // person against person
 // Online, one player sees everything g.lag seconds late. These even that out: longer peace after a catch, a slower fight for
 // his puck, a quicker one when he goes for yours. Tuned with test/net.mjs until neither side had the edge.
 const LATE = { calm: 1, keep: 1.5, win: 2 };
+const TURN = 0.8; // how far round a goalie turns, about 45 degrees
+// His own shot, the length of the board: a hard flick straight up at their goal. blind: how often their goalie doesn't see it start.
+const LONG = { power: 0.7, off: 0.24, speed: 175, wide: 1.6, blind: 0.3, late: 0.5 };
 const CALM = 0.35; // after a catch nobody can touch the puck for this long
 // How far along his slot each man likes to stand (goalie, two defenders, centre, two wings).
 const ATTACK = [0.5, 0.6, 0.55, 0.78, 0.52, 0.58], DEFEND = [0.5, 0.22, 0.22, 0.27, 0.18, 0.18];
 
-export const TAPS = TAP; // for tuning in test/tap.mjs
+export const LONGS = LONG, TAPS = TAP; // for tuning in test/tap.mjs
 export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   const figs = [];
   for (let team = 0; team < 2; team++) SLOTS.forEach((c, i) => {
@@ -106,7 +109,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     owner: null, pass: null, shot: null, queued: null,
     score: [0, 0], target: 5, phase: 'ready', timer: 0, stuck: 0, spot: [0, 0], locked: 0, nook: [0, 0], winner: -1, threat: 0, winning: null, lag: [0, 0], clock: 0, since: [0, 0],
     brains: [null, LEVELS.medium], now: 0, snap: null, plan: ['', ''], held: new Set(), pick: [null, null],
-    stats: { pass: [0, 0], caught: [0, 0], shot: [0, 0], steal: [0, 0], time: [0, 0] }, scorer: -1,
+    stats: { pass: [0, 0], caught: [0, 0], shot: [0, 0], steal: [0, 0], time: [0, 0] }, scorer: -1, long: -1,
   };
   const P = g.puck;
   const mates = f => figs.filter(q => q.team === f.team && q !== f);
@@ -179,8 +182,9 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     const next = g.owner === f ? f.rel?.to : g.pass?.to === f ? f : null;
     if (next) { g.queued = { f: next, dx, dz, power, t: 1.3 }; return 'queued'; }
     if (g.owner !== f) { g.poke(f); return 'poke'; }
-    const r = g.read(f, dx, dz);
-    if (r.kind === 'shot') g.shootAt(f, r.x, (130 + 85 * power) * (g.quick || g.now < f.hot ? 1.15 : 1)); // a one-timer goes harder
+    const r = g.read(f, dx, dz, power);
+    if (r.kind === 'shot' && f.goalie) { g.shootAt(f, r.x + (rand() + rand() - 1) * LONG.wide, LONG.speed + 60 * power); f.rel.quick = false; }
+    else if (r.kind === 'shot') g.shootAt(f, r.x, (130 + 85 * power) * (g.quick || g.now < f.hot ? 1.15 : 1)); // a one-timer goes harder
     else if (r.kind === 'pass') g.passTo(f, r.to, passSpeed(f, r.to, power));
     else send(f, r.x, r.z, 80 + 80 * power, null, false);
     return r.kind;
@@ -222,8 +226,9 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   g.chance = f => look(f).p; // 0..1, how good a shot from here is right now
 
   // What a flick in this direction would do. Every target has a cost: how far off the flick is, plus how poor a choice it would be.
-  g.read = (f, dx, dz) => {
+  g.read = (f, dx, dz, power = 0.5) => {
     const want = Math.atan2(-dx, -dz), off = (x, z) => Math.abs(wrap(angleTo(f, x, z) - want));
+    if (f.goalie && power >= LONG.power && off(0, f.up * GOAL_Z) < LONG.off) return { kind: 'shot', x: clamp((f.x + dx / dz * (f.up * GOAL_Z - f.z)) * 0.4, 1.45 - GOAL_HALF, GOAL_HALF - 1.45), z: f.up * GOAL_Z };
     let kind = 'clear', cost = 1.1, x = 0, z = 0, to = null;
     for (const q of mates(f)) {
       if (q.goalie || net(f.x, f.z, q.x, q.z)) continue; // never into a net
@@ -255,6 +260,13 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     const o = g.winning?.f; if (!o) return 0; const [x, z] = f.path.dir(f.s);
     return -clamp(wrap(angleTo(f, o.x, o.z) - Math.atan2(-x, -z)) / 0.4, -1, 1) * 0.35 * Math.min(1, g.winning.k * 2.5) * clamp((7 - Math.hypot(P.x - o.x, P.z - o.z)) / 2, 0, 1);
   }
+  // A goalie squares up to the puck he sees (a little late, like his feet), and shuts the post when it comes from the side.
+  // Never so far round that he shows his own net his stick.
+  function watch(f) {
+    if (f.ai.x === undefined || g.phase !== 'play') return 0;
+    const a = wrap(angleTo(f, f.ai.x, f.ai.z) - f.face), d = Math.hypot(f.ai.x - f.x, f.ai.z - f.z);
+    return clamp(Math.abs(a) > 2.4 ? 0 : a, -TURN, TURN) * clamp((62 - d) / 25, 0, 1);
+  }
   function stance(f) { // which way he faces when nobody tells him otherwise
     if (f.rel) { turn(f, angleTo(f, f.rel.x, f.rel.z), 34); return; }
     if (g.owner === f) {
@@ -266,6 +278,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (g.pass?.to === f) turn(f, angleTo(f, P.x, P.z), 20);
     else if (f.lunge > 0) turn(f, angleTo(f, P.x, P.z) + Math.atan2(1.3 * SIZE, d), 34);
     else if (f.press && d < 9) turn(f, angleTo(f, P.x, P.z) + Math.atan2(1.3 * SIZE, d), 16); // stick to the puck
+    else if (f.goalie) turn(f, f.face + watch(f), 7);
     else turn(f, f.face, 9);
   }
   function support(f, v) { // men without the puck drift to a useful spot
@@ -368,7 +381,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (hot) {
       if (!ai.saw) ai.err = (rand() + rand() - 1) * b.sway * (near ? 0.8 : 0.35);
       ai.saw = (ai.saw || 0) + dt;
-      if (ai.saw > b.react * (g.shot?.quick ? 1.2 : 1)) { x = P.x + P.vx * t + ai.err; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
+      if (ai.saw > b.react * (g.shot?.quick ? 1.2 : 1) + (g.shot?.blind ? LONG.late : 0)) { x = P.x + P.vx * t + ai.err; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
     } else ai.saw = 0;
     // Set and square he makes himself big. Sliding across, or getting up from a save, he can't.
     const big = !ai.down && Math.abs(f.vsWas || 0) < 5 && Math.hypot(P.x, P.z - gz) < 60 ? 1 : 0; f.spread = clamp((f.spread || 0) + clamp(big - (f.spread || 0), -dt * 9, dt * 1.8), 0, 1);
@@ -405,7 +418,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     return pen;
   }
   function limbs(f) { // body and stick, as two thick lines
-    const fx = -Math.sin(f.a), fz = -Math.cos(f.a), rx = -fz, rz = fx, big = (f.spread || 0) * 0.85 - (f.goalie && g.shot ? 0.35 : 0) - (f.goalie && g.shot ? clamp((Math.hypot(P.vx, P.vz) - 110) / 110, 0, 1) * 0.45 : 0), w = f.goalie ? 1 + big : 0;
+    /* a goalie turns for the eye only: the puck meets him square, so he stops exactly what he always did */ const at = f.goalie && g.owner !== f ? f.face : f.a, fx = -Math.sin(at), fz = -Math.cos(at), rx = -fz, rz = fx, big = (f.spread || 0) * 0.85 - (f.goalie && g.shot ? 0.35 : 0) - (f.goalie && g.shot ? clamp((Math.hypot(P.vx, P.vz) - 110) / 110, 0, 1) * 0.45 : 0), w = f.goalie ? 1 + big : 0;
     const o = (f.goalie ? 1.9 : 1.3) * SIZE + (f.goalie ? big : 0), a = (f.goalie ? 0.8 : 1.1) * SIZE, b = (f.goalie ? 3.4 : 4.2) * SIZE;
     return [[f.x - rx * w, f.z - rz * w, f.x + rx * w, f.z + rz * w, f.goalie ? 0.9 : BODY_R],
       f.goalie ? [f.x + fx * 1.7 - rx * (2.0 + big), f.z + fz * 1.7 - rz * (2.0 + big), f.x + fx * 1.7 + rx * (2.0 + big), f.z + fz * 1.7 + rz * (2.0 + big), STICK_R] // a goalie lays his blade across, in front of the pads
@@ -414,7 +427,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   function figHit(f) {
     if (f.cool > 0 || g.pass || g.shot?.team === f.team) return 0; // passes and shots slip past team-mates
     const dx = P.x - f.x, dz = P.z - f.z; if (dx * dx + dz * dz > 52) return 0;
-    const vel = (x, z) => [f.svx + f.sw * (z - f.z), f.svz - f.sw * (x - f.x)];
+    const sw = f.goalie ? 0 : f.sw, vel = (x, z) => [f.svx + sw * (z - f.z), f.svz - sw * (x - f.x)];
     const sh = g.shot, sp = Math.hypot(P.vx, P.vz), side = P.x - f.x;
     let m = 0; for (const l of limbs(f)) m = Math.max(m, capsule(...l, vel, 0.35, 'stick'));
     if (m > 0 && f.goalie && sh && sh.team !== f.team) { save(f, sh, sp, side); return 0; }
@@ -446,7 +459,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     f.hot = g.pass?.to === f ? g.now + 0.35 : 0; // a shot this soon after a pass still counts as first time
     f.deaf = g.pass?.to.team === f.team ? 0 : g.now + TAP.calm + g.lag[f.team];
     if (g.last?.team !== f.team) g.plan[f.team] = '';
-    g.owner = f; g.pass = g.shot = null; g.last = f; f.grab = 0.12; f.calm = (won ? CALM * 2 : CALM) + g.lag[f.team] * LATE.calm; g.winning = null; g.threat = 0; f.spin = f.rel = null; f.press = false; f.lunge = 0; f.pendSlide *= 0.3;
+    g.owner = f; g.pass = g.shot = null; g.last = f; g.long = -1; f.grab = 0.12; f.calm = (won ? CALM * 2 : CALM) + g.lag[f.team] * LATE.calm; g.winning = null; g.threat = 0; f.spin = f.rel = null; f.press = false; f.lunge = 0; f.pendSlide *= 0.3;
     const b = g.brains[f.team]; f.ai.t = b ? b.think * (0.6 + rand() * 0.8) : 0; f.ai.hold = 0; f.ai.s = f.s + 4;
     if (!won) onEvent('catch', speed);
     const q = g.queued; g.queued = null; // meant for this pass only, not for the next time he has the puck
@@ -472,7 +485,7 @@ if (g.pass) r = f === g.pass.to ? 6 : f.team === g.pass.to.team ? 0 : f.tired > 
       const dx = r.x - P.x, dz = r.z - P.z, l = Math.hypot(dx, dz) || 1;
       f.rel = null; f.cool = 0.4; g.owner = null; P.vx = dx / l * r.speed; P.vz = dz / l * r.speed;
       if (r.to) { g.pass = { to: r.to, t: l / r.speed + 0.7, s: led.s, lane: new Set(figs.filter(o => o.team !== f.team && gap(o.x, o.z, P.x, P.z, r.x, r.z) < 3.2)) }; g.stats.pass[f.team]++; }
-      if (r.shot) { g.shot = { team: f.team, quick: r.quick }; g.stats.shot[f.team]++; onEvent('shot', { team: f.team, power: clamp((r.speed - 110) / 130, 0, 1), quick: r.quick }); }
+      if (r.shot) { g.shot = { team: f.team, quick: r.quick, blind: f.goalie && rand() < LONG.blind }; g.long = f.goalie ? f.team : -1; g.stats.shot[f.team]++; onEvent('shot', { team: f.team, power: clamp((r.speed - 110) / 130, 0, 1), quick: r.quick }); }
       onEvent('stick', r.speed); return;
     }
     const px = f.x - Math.sin(f.a) * POCKET, pz = f.z - Math.cos(f.a) * POCKET, dx = px - P.x, dz = pz - P.z, l = Math.hypot(dx, dz), m = Math.min(l, 190 * dt);
@@ -533,7 +546,7 @@ if (g.pass) r = f === g.pass.to ? 6 : f.team === g.pass.to.team ? 0 : f.tired > 
     if (g.shot && sp < 60) g.shot = null;
     if (g.pass && (g.pass.t -= dt) < 0) g.pass = null;
     if (g.phase === 'play' && Math.abs(P.x) < GOAL_HALF - 0.5 && Math.abs(P.z) > GOAL_Z + 0.9 && Math.abs(P.z) < GOAL_Z + GOAL_DEPTH) {
-      const t = P.z < 0 ? 0 : 1; g.score[t]++; g.scorer = t; g.phase = 'goal'; g.timer = 2.2; P.vx *= 0.3; P.vz *= 0.3; letGo();
+      const t = P.z < 0 ? 0 : 1; g.score[t]++; g.scorer = t; if (g.long !== t) g.long = -1; g.phase = 'goal'; g.timer = 2.2; P.vx *= 0.3; P.vz *= 0.3; letGo();
       if (g.score[t] >= g.target) g.winner = t;
       onEvent('goal', t);
     }

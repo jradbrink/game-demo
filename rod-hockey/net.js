@@ -72,7 +72,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
   }
   function show() {
     const o = g.owner, w = g.winning;
-    say({ n: ++since, t: r2(now()), k: done, gm: game, pz: net.paused ? 1 : 0, ag: again, ph: PHASES.indexOf(g.phase), sc: g.score, w: g.winner, sr: g.scorer,
+    say({ n: ++since, t: r2(now()), k: done, gm: game, pz: net.paused ? 1 : 0, ag: again, ph: PHASES.indexOf(g.phase), sc: g.score, w: g.winner, sr: g.scorer, lo: g.long,
       p: [P.x, P.z, P.y, P.vx, P.vz].map(r2), s: g.figs.map(f => r2(f.s)), a: g.figs.map(f => r2(f.a)), sp: [r2(g.figs[0].spread || 0), r2(g.figs[6].spread || 0)],
       o: o ? o.id : -1, rl: o?.rel ? o.rel.shot ? 2 : 1 : 0, to: g.pass ? g.pass.to.id : -1, sh: g.shot ? g.shot.team : -1, th: r2(g.threat), wi: w ? [w.f.id, r2(w.k)] : 0,
       ac: g.pick.map(f => f ? f.id : -1), hot: g.figs.reduce((v, f, i) => v | (f.hot > g.now ? 1 << i : 0), 0), ev: log.slice(), st: g.phase === 'goal' || g.phase === 'over' ? Object.values(g.stats).flat().map(r2) : 0 });
@@ -92,7 +92,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
     g.push = (f, cm) => { const l = cur[cur.length - 1]; if (l && l[0] === 'p' && l[1] === f.id) l[2] += cm; else command(['p', f.id, cm]); };
     g.poke = f => { if (g.owner?.team !== 0) command(['k', f.id]); };
     g.tap = f => { if (g.owner !== f && g.pass?.to !== f) { g.poke(f); return 'poke'; } command(['s', f.id]); return g.owner === f ? f.goalie ? 'pass' : 'shot' : 'queued'; };
-    g.flick = (f, x, z, power) => { if (g.owner !== f && g.pass?.to !== f) { g.poke(f); return 'poke'; } const l = Math.hypot(x, z) || 1; command(['f', f.id, r2(x / l * 100), r2(z / l * 100), r2(power)]); return g.owner === f ? g.read(f, x, z).kind : 'queued'; };
+    g.flick = (f, x, z, power) => { if (g.owner !== f && g.pass?.to !== f) { g.poke(f); return 'poke'; } const l = Math.hypot(x, z) || 1; command(['f', f.id, r2(x / l * 100), r2(z / l * 100), r2(power)]); return g.owner === f ? g.read(f, x, z, power).kind : 'queued'; };
   }
   function send(hold) {
     if (cur.length) { const n = ++sent, slid = new Map(); for (const c of cur) if (c[0] === 'p') { c[2] = r2(c[2]); slid.set(c[1], (slid.get(c[1]) || 0) + c[2]); } pend.push({ n, slid, b: [n, ...cur] }); cur = []; while (pend.length > 90) pend.shift(); }
@@ -107,7 +107,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
     const man = q => { const n = flip(num(q, -1, 11, -1) | 0); return n < 0 ? null : g.figs[n]; };
     const before = g.phase; g.phase = PHASES[b.ph]; game = num(b.gm, 1, 1e6, 1); g.owner = man(b.o); if (g.owner && b.rl) g.owner.rel = { shot: b.rl === 2, t: 0 }; const to = man(b.to); g.pass = to ? { to } : null; g.shot = b.sh < 0 ? null : { team: b.sh ? 0 : 1 };
     g.threat = num(b.th, 0, 1); const w = b.wi && man(b.wi[0]); g.winning = w ? { f: w, k: num(b.wi[1], 0, 1) } : null; g.pick = [man(b.ac?.[1]), man(b.ac?.[0])];
-    if (Array.isArray(b.sc)) g.score = [num(b.sc[1], 0, 99) | 0, num(b.sc[0], 0, 99) | 0]; g.scorer = b.sr < 0 ? -1 : b.sr ? 0 : 1; g.winner = b.w < 0 ? -1 : b.w ? 0 : 1;
+    if (Array.isArray(b.sc)) g.score = [num(b.sc[1], 0, 99) | 0, num(b.sc[0], 0, 99) | 0]; g.scorer = b.sr < 0 ? -1 : b.sr ? 0 : 1; g.long = b.lo === 0 ? 1 : b.lo === 1 ? 0 : -1; g.winner = b.w < 0 ? -1 : b.w ? 0 : 1;
     if (Array.isArray(b.st)) Object.keys(g.stats).forEach((q, n) => { g.stats[q] = [num(b.st[n * 2 + 1], 0, 1e5), num(b.st[n * 2], 0, 1e5)]; });
     g.now += dt; g.clock += dt;
     // Your own man: add what your thumb has done that this picture doesn't show yet.

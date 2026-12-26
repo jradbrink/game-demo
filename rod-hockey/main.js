@@ -74,7 +74,7 @@ const blank = () => ({ t: 0, figs: g.figs.map(() => [0, 0, 0, 0]), puck: [0, 0, 
 function snap(q, sway) { q.t = clock; g.figs.forEach((f, i) => { const a = q.figs[i]; a[0] = f.x; a[1] = f.z; a[2] = f.a + (sway ? view.swayOf(f) : 0); a[3] = f.s; }); q.puck[0] = g.puck.x; q.puck[1] = g.puck.y; q.puck[2] = g.puck.z; return q; }
 function goal(t) {
   view?.lamp(t); if (attract) return;
-  score(); call('Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
+  score(); call(g.long === t ? 'Goalie goal!' : 'Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
 }
 function endFilm() { film = null; $('film').hidden = true; $('bar').hidden = false; tape = []; view.cutTrail(); g.timer = 0; }
 function frames(t) { // the tape at time t, blended between two frames
@@ -238,24 +238,24 @@ function follow(h) { // one thumb can stay down: it goes with the puck from man 
 const has = h => g.owner === h.f ? 'puck' : g.pass?.to === h.f ? 'soon' : '';
 const kind = h => ({ slot: h.f.path.len, fixed: h.f.goalie });
 // An aim keeps its target until the thumb clearly points at another one. What is shown is what is sent.
-function steady(h, dx, dy) {
+function steady(h, dx, dy, power) {
   const s = h.team ? -1 : 1, [x, z] = view.toIce(h.f, dx * s, dy * s), same = r => h.aimed && r.kind === h.aimed.kind && r.to === h.aimed.to;
-  let dir = [x, z], r = g.read(h.f, x, z);
-  if (!same(r)) for (const a of [-0.09, 0.09]) { const c = Math.cos(a), n = Math.sin(a), q = [x * c - z * n, x * n + z * c], w = g.read(h.f, ...q); if (same(w)) { dir = q; r = w; break; } }
+  let dir = [x, z], r = g.read(h.f, x, z, power);
+  if (!same(r)) for (const a of [-0.09, 0.09]) { const c = Math.cos(a), n = Math.sin(a), q = [x * c - z * n, x * n + z * c], w = g.read(h.f, ...q, power); if (same(w)) { dir = q; r = w; break; } }
   h.aimed = r; return { dir, r };
 }
 function obey(h, list) {
   const s = h.team ? -1 : 1;
   for (const [what, a, b, power, aimed] of list) {
     if (what === 'slide') { if (!h.f.goalie) g.push(h.f, a); if (h.team === 0 && g.owner === h.f) learn('slide', b); }
-    else if (what === 'flick') { if (has(h)) { const [x, z] = aimed ? steady(h, a, b).dir : view.toIce(h.f, a * s, b * s), k = g.flick(h.f, x, z, power); if (h.team === 0) learn(k); } h.aimed = null; }
+    else if (what === 'flick') { if (has(h)) { const [x, z] = aimed ? steady(h, a, b, power).dir : view.toIce(h.f, a * s, b * s), k = g.flick(h.f, x, z, power); if (h.team === 0) learn(k); } h.aimed = null; }
     else if (what === 'tap') { // go for it: a shot with the puck, a lunge without. A tap begun before he had the puck was meant as a lunge
       if (has(h) && !h.began) continue; const k = g.tap(h.f); if (h.team === 0 && (k === 'shot' || k === 'queued')) { learn('shot'); if (!tapShot) { tapShot = true; store.set('rod-tapshot', '1'); } }
     } else g.poke(h.f); // a sideways flick lunges too
   }
 }
 function aiming() {
-  for (const h of hands.values()) { const a = h.hand.aim; if (a && a.l > 20 && g.owner === h.f && !h.f.rel) return { ...steady(h, a.dx, a.dy).r, power: a.power }; h.aimed = null; }
+  for (const h of hands.values()) { const a = h.hand.aim; if (a && a.l > 20 && g.owner === h.f && !h.f.rel) return { ...steady(h, a.dx, a.dy, a.power).r, power: a.power }; h.aimed = null; }
   return null;
 }
 const c = $('c'), own = (h, e) => h.team ? [innerWidth - e.clientX, innerHeight - e.clientY] : [e.clientX, e.clientY]; // as seen from that player's end
