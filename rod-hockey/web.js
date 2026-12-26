@@ -4,7 +4,7 @@
 // Everything sent through the relay is encrypted with the code, so whoever runs it can't read or fake it.
 const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const STUN = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-const utf = new TextEncoder(), text = new TextDecoder(), MAX = 16000;
+const utf = new TextEncoder(), text = new TextDecoder(), MAX = 16000, SILENT = 350; // ms without a word before the relay steps in
 export const newCode = () => { const a = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint8Array(16)); return [...r].map(n => a[n % a.length]).join(''); };
 export const isCode = s => /^[a-z0-9]{16}$/.test(s);
 
@@ -28,7 +28,7 @@ function relay(url, topic, hear) {
     clearInterval(beat); heard = Date.now(); beat = setInterval(() => { if (Date.now() - heard > 45000) { me.close(); return; } if (me.readyState === 1) me.send(packet(0xc0, [])); }, 15000);
   };
   open(); const head = str(topic);
-  return { get ready() { return ready; }, send(bytes) { if (!ready || ws.readyState !== 1 || ws.bufferedAmount > 40000) return; const p = new Uint8Array(head.length + bytes.length); p.set(head); p.set(bytes, head.length); ws.send(packet(0x30, p)); }, wake() { wait = 1000; const old = ws; open(); try { old?.close(); } catch {} }, close() { over = true; clearInterval(beat); try { ws?.close(); } catch {} } };
+  return { get ready() { return ready; }, send(bytes) { /* on a slow line, skip a picture sooner than queue it: old news only gets older */ if (!ready || ws.readyState !== 1 || ws.bufferedAmount > 2500) return; const p = new Uint8Array(head.length + bytes.length); p.set(head); p.set(bytes, head.length); ws.send(packet(0x30, p)); }, wake() { wait = 1000; const old = ws; open(); try { old?.close(); } catch {} }, close() { over = true; clearInterval(beat); try { ws?.close(); } catch {} } };
 }
 
 // ---------- two phones, one code ----------
@@ -37,7 +37,7 @@ function relay(url, topic, hear) {
 export async function meet({ code, host, hello, onState }) {
   const hash = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', utf.encode(s))), topic = 'rodhockey/' + [...(await hash('topic ' + code)).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
   const key = await crypto.subtle.importKey('raw', await hash('key ' + code), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const me = newCode(), other = host ? 'guest' : 'host', fns = new Set(), seen = new Set(); let friend = null, met = false, over = false, mine = {}, theirs = {}, pc = null, dc = null, heardDirect = 0, lastRelay = 0, tried = 0, offer = null, count = 0, told = false;
+  const me = newCode(), other = host ? 'guest' : 'host', fns = new Set(), seen = new Set(); let friend = null, met = false, over = false, mine = {}, theirs = {}, pc = null, dc = null, heardDirect = 0, heardMe = 0, broke = 0, echo = null, ping = 0, lastRelay = 0, tried = 0, offer = null, count = 0, told = false;
   const peers = () => [{ peer: host ? 'host' : 'guest', sameTab: true, kind: 'viewer', presence: mine }, ...(met ? [{ peer: other, sameTab: false, kind: 'viewer', presence: theirs }] : [])];
   const tell = () => { for (const f of fns) f({ peers: peers(), joined: [], updated: [], left: [] }); };
   const lines = (globalThis.__relays || RELAYS).map(u => relay(u, topic, hear));
@@ -54,30 +54,35 @@ export async function meet({ code, host, hello, onState }) {
     else if (o.k === 'offer' && !host) answer(o.sdp); else if (o.k === 'answer' && host && pc?.signalingState === 'have-local-offer') pc.setRemoteDescription({ type: 'answer', sdp: String(o.sdp) }).catch(() => {});
     else if (o.k === 'm') take(o.p);
   }
-  const take = p => { if (!p || typeof p !== 'object') return; theirs = { ...theirs, ...p }; if (met) tell(); };
+  const take = (p, straight) => {
+    if (!p || typeof p !== 'object') return; const t = performance.now(); if (straight) heardDirect = Date.now(); if (p.d !== 0) heardMe = Date.now(); // d: whether he hears me directly
+    if (Number.isFinite(p.q) && !(echo?.[0] >= p.q)) echo = [p.q, t]; if (Array.isArray(p.r) && p.r.every(Number.isFinite)) { const n = t - p.r[0] - p.r[1]; if (n >= 0 && n < 9000) ping += (n - ping) * (ping ? 0.1 : 1); }
+    theirs = { ...theirs, ...p }; if (met) tell(); };
   const greet = () => post({ k: 'hi', hello });
   // straight to each other
   const gathered = q => new Promise(r => { if (q.iceGatheringState === 'complete') return r(); q.addEventListener('icegatheringstatechange', () => q.iceGatheringState === 'complete' && r()); setTimeout(r, 1800); });
-  function wire(ch) { dc = ch; ch.onmessage = e => { if (typeof e.data !== 'string' || e.data.length > MAX) return; heardDirect = Date.now(); try { take(JSON.parse(e.data)); } catch {} }; }
+  function wire(ch) { dc = ch; heardMe = 0; ch.onmessage = e => { if (typeof e.data !== 'string' || e.data.length > MAX) return; try { take(JSON.parse(e.data), true); } catch {} }; }
   async function direct() {
     if (over || typeof RTCPeerConnection === 'undefined') return; tried = Date.now(); try { pc?.close(); const q = pc = new RTCPeerConnection({ iceServers: STUN }); wire(q.createDataChannel('rod', { ordered: false, maxRetransmits: 0 })); await q.setLocalDescription(await q.createOffer()); await gathered(q); if (q !== pc || over) return; offer = q.localDescription.sdp; post({ k: 'offer', sdp: offer }); } catch {}
   }
   async function answer(sdp) {
     if (typeof RTCPeerConnection === 'undefined' || sdp === offer) return; offer = sdp; try { pc?.close(); const q = pc = new RTCPeerConnection({ iceServers: STUN }); q.ondatachannel = e => wire(e.channel); await q.setRemoteDescription({ type: 'offer', sdp: String(sdp) }); await q.setLocalDescription(await q.createAnswer()); await gathered(q); if (q === pc && !over) { post({ k: 'answer', sdp: q.localDescription.sdp }); } } catch {}
   }
-  const isDirect = () => dc?.readyState === 'open' && Date.now() - heardDirect < 1500;
+  // Direct counts only while it works both ways: I hear him, and he says he hears me. A line can die in one direction.
+  const hearing = () => dc?.readyState === 'open' && Date.now() - heardDirect < SILENT, isDirect = () => hearing() && Date.now() - heardMe < SILENT;
   const beat = setInterval(() => {
     if (!told && lines.some(l => l.ready)) { told = true; onState('relay'); }
     if (!met || !isDirect()) greet();
-    if (host && met && !isDirect()) { if (pc?.signalingState === 'have-local-offer' && offer && Date.now() - tried < 7000) post({ k: 'offer', sdp: offer }); else if (Date.now() - tried > 9000) direct(); }
+    if (isDirect()) broke = 0; else broke ||= Date.now();
+    if (host && met && !isDirect() && (!tried || Date.now() - broke > 4000)) { if (pc?.signalingState === 'have-local-offer' && offer && Date.now() - tried < 7000) post({ k: 'offer', sdp: offer }); else if (Date.now() - tried > 9000) direct(); }
   }, 1000);
   let hid = 0; const back = () => { if (document.hidden) hid = Date.now(); else if (Date.now() - hid > 2500) for (const l of lines) l.wake(); }; // a phone puts the line to sleep while you send the link; don't trust it afterwards document.addEventListener('visibilitychange', back);
   return {
-    get direct() { return isDirect(); }, get connected() { return isDirect() || lines.some(l => l.ready); },
+    get direct() { return isDirect(); }, get ping() { return Math.round(ping); }, get connected() { return isDirect() || lines.some(l => l.ready); },
     async presence(p) {
-      mine = { ...mine, ...p }; if (!met || over) return; const s = JSON.stringify(p);
-      if (dc?.readyState === 'open' && dc.bufferedAmount < 60000) try { dc.send(s); } catch {}
-      if (!isDirect() && Date.now() - lastRelay > 60) { lastRelay = Date.now(); post({ k: 'm', p }); } // the relay is shared with others, so go easy on it
+      mine = { ...mine, ...p }; if (!met || over) return; const s = JSON.stringify({ ...p, d: hearing() ? 1 : 0, q: Math.round(performance.now()), r: echo && [echo[0], Math.round(performance.now() - echo[1])] });
+      if (dc?.readyState === 'open' && dc.bufferedAmount < 8000) try { dc.send(s); } catch {}
+      if (!isDirect() && Date.now() - lastRelay > 60) { lastRelay = Date.now(); post({ k: 'm', p: JSON.parse(s) }); } // the relay is shared with others, so go easy on it
     },
     onPeers(f) { fns.add(f); Promise.resolve().then(() => fns.has(f) && f({ peers: peers(), joined: [], updated: [], left: [] })); return () => fns.delete(f); },
     async leave() { if (over) return; over = true; clearInterval(beat); document.removeEventListener('visibilitychange', back); setTimeout(() => { try { pc?.close(); } catch {} for (const l of lines) l.close(); }, 300); },

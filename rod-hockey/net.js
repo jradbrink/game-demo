@@ -44,7 +44,7 @@ function turned(e, v) { // what happened, as seen from the other end
 export function createMatch(link, g, { host, peer, happened, now = () => performance.now() / 1000 }) {
   const P = g.puck, real = { push: g.push, flick: g.flick, poke: g.poke, active: g.active };
   let since = 0, heard = now(), said = {}, over = false, game = 1, again = 0;
-  const net = { host, paused: false, far: { paused: false, again: 0, bye: false }, get quiet() { return now() - heard; }, get game() { return game; } };
+  const net = { host, link, paused: false, far: { paused: false, again: 0, bye: false }, get quiet() { return now() - heard; }, get game() { return game; } };
   const say = o => { said = { ...said, ...o }; link.presence({ rod: said }).catch(() => {}); };
   const offPeers = link.onPeers(({ peers, left }) => {
     if (left.some(p => p.peer === peer)) net.far.gone = true;

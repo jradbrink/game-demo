@@ -277,10 +277,16 @@ export function createView(el, g) {
   // ---------- camera: always the whole board, from the player's own end ----------
   // Steep enough that a man doesn't hide the puck in front of him. The near handles run off the screen, under the thumb.
   const cam = new THREE.PerspectiveCamera(20, 1, 10, 900), v = new THREE.Vector3();
+  // On a phone that can't keep up, draw less: fewer pixels first, then simpler shadows, then none.
+  const EASY = [[2, 2048, 1], [1.5, 2048, 2], [1.2, 1024, 3], [1, 0, 0]]; let easy = 0, drawn = 0; renderer.shadowMap.autoUpdate = false;
+  function lighten(n) {
+    n = Math.max(0, Math.min(EASY.length - 1, n)); if (n === easy) return false; easy = n; const size = EASY[n][1]; sun.castShadow = !!size; if (size && size !== sun.shadow.mapSize.x) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    drawn = 0; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, EASY[n][0])); renderer.setSize(vw, vh, false); return true;
+  }
   let vw = 1, vh = 1, above = false;
   const frame = () => { const p = []; const e = above ? 7 : 4; for (const x of [-W / 2 - 1.9, W / 2 + 1.9]) for (const z of [-L / 2 - 2, L / 2 + 2]) for (const y of [-2, 3]) p.push([x, y, z]); for (const x of [-21.5, 21.5]) p.push([x, ROD_H, L / 2 + e], [x, ROD_H, -L / 2 - (above ? e : 3)]); return p; };
   function fit(inset) {
-    vw = el.clientWidth || 1; vh = el.clientHeight || 1; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(vw, vh, false);
+    vw = el.clientWidth || 1; vh = el.clientHeight || 1; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, EASY[easy][0])); renderer.setSize(vw, vh, false);
     cam.aspect = vw / vh; const pts = frame(), tilt = (above ? 89.9 : vw / vh > 0.8 ? 58 : 78) * Math.PI / 180;
     const hi = 1 - 2 * inset.top / vh, lo = -1 + 2 * inset.bottom / vh, side = 1 - 2 * inset.side / vw; let a = 60, b = 800, y0, y1;
     for (let i = 0; i < 26; i++) {
@@ -312,7 +318,7 @@ export function createView(el, g) {
   const nearest = (team, x, z) => { let b = null, bd = 1e9; for (const f of g.figs) if (f.team !== team) { const d = Math.hypot(f.x - x, f.z - z); if (d < bd) { bd = d; b = f; } } return b; };
   let flash = [0, 0], hope = 0, goalEnd = 0;
   return {
-    get load() { return { triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }; }, fit, relabel, dress, burst, setAbove(on) { above = on; ice.material.clearcoat = on ? 0.03 : 0.3; ice.material.envMapIntensity = on ? 0.1 : 0.35; /* seen from straight above, the shine would bleach the ice */ }, cutTrail() { past.length = 0; },
+    get easy() { return easy; }, lighten, get load() { return { triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }; }, fit, relabel, dress, burst, setAbove(on) { above = on; ice.material.clearcoat = on ? 0.03 : 0.3; ice.material.envMapIntensity = on ? 0.1 : 0.35; /* seen from straight above, the shine would bleach the ice */ }, cutTrail() { past.length = 0; },
     shake(v) { if (!calm) shake = Math.max(shake, v); },
     jolt(f, v) { if (!calm) men[f.id].tv += v; }, // knocks him on his peg
     lunge(f) { const q = men[f.id]; q.hit = 0.3; q.force = 0.7; if (!calm) q.tv -= 7; }, // he throws himself forward
@@ -388,6 +394,7 @@ export function createView(el, g) {
         cine.updateProjectionMatrix(); cine.projectionMatrix.elements[9] += lift; cine.projectionMatrixInverse.copy(cine.projectionMatrix).invert();
       }
       shake = Math.max(0, shake - dt * 2.6); const sx = shake * shake * (Math.random() - 0.5) * 2.4, sz = shake * shake * (Math.random() - 0.5) * 2.4; use.position.x += sx; use.position.z += sz;
+      if (EASY[easy][2] && drawn++ % EASY[easy][2] === 0) renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, use); use.position.x -= sx; use.position.z -= sz;
     },
   };

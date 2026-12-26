@@ -135,7 +135,7 @@ function finish(w) {
 }
 $('next').onclick = () => onNext?.(); $('cancel').onclick = () => onCancel?.(); $('solo').onclick = () => play('single'); $('online').onclick = openOnline;
 const resume = () => { wake(); paused = false; if (net) net.paused = false; $('menu').hidden = true; refit(); };
-const pause = () => { if (!attract && !paused && g.phase !== 'over') { paused = true; if (net) { net.paused = true; net.tick(1); } if (hiss) hiss.gain.value = 0; screen({ head: 'Paused', how: true, level: mode === 'single', next: ['Keep playing', resume], cancel: ['Leave the match', home] }); } };
+const pause = () => { if (!attract && !paused && g.phase !== 'over') { paused = true; if (net) { net.paused = true; net.tick(1); } if (hiss) hiss.gain.value = 0; screen({ head: 'Paused', sub: howsLine(), how: true, level: mode === 'single', next: ['Keep playing', resume], cancel: ['Leave the match', home] }); } };
 $('pause').onclick = pause; document.addEventListener('visibilitychange', () => document.hidden && pause());
 const setLevel = l => { level = l; store.set('rod-level', l); for (const b of $('level').children) b.setAttribute('aria-pressed', b.dataset.l === l); if (!attract && mode === 'single') g.brains[1] = LEVELS[l]; };
 $('level').onclick = e => { const l = e.target.dataset.l; if (l) setLevel(l); };
@@ -191,7 +191,7 @@ function online(dt) { // once a frame while playing online
   const h = [...hands.values()][0]; net.tick(dt, live() && h ? h.f.id : -1);
   if (net.far.bye || (net.far.gone && net.quiet > 8) || net.quiet > 25) { const n = friend.name, left = net.far.bye; goOffline(); attract = false; startAttract(); film = null; $('film').hidden = $('bar').hidden = true; paused = false; screen({ head: left ? `${n} left` : 'Lost the connection', sub: left ? 'The match is over' : `${n} can\u2019t be reached`, next: ['Play a friend', openOnline], cancel: ['Main menu', home] }); return; }
   if (ended) { if (net.host && net.bothAgain) { net.next(); play('online'); } else if (!net.host && net.latest > netGame) play('online'); else if (net.far.again === net.game && !net.wantsAgain) $('sub').textContent = `${friend.name} wants to play again`; return; }
-  if (!paused && !film) { if (net.far.paused) tip(`${friend.name} has paused`, 400); else if (net.quiet > 2.5 || net.far.gone) tip(`Waiting for ${friend.name}\u2026`, 400); }
+  if (!paused && !film) { if (net.far.paused) tip(`${friend.name} has paused`, 400); else if (net.quiet > 1 && net.quiet < 2.5) tip('Reconnecting\u2026', 400); else if (net.quiet > 2.5 || net.far.gone) tip(`Waiting for ${friend.name}\u2026`, 400); }
   if (film && !net.host && (net.phase === 'drop' || net.phase === 'play') && film.t > film.hit) endFilm(); // the host has moved on
 }
 roomP.then(room => room?.onPeers(({ peers }) => { const n = peers.filter(p => !p.sameTab && p.presence?.rod?.team).length; $('online').textContent = n ? `Play a friend (${n} here)` : 'Play a friend'; }, () => {}));
@@ -290,8 +290,18 @@ function keyboard(dt) {
 
 // ---------- go ----------
 let last = 0, act = [null, null], partyT = 0;
+// Is the phone keeping up? If not, draw less. If that didn't help, it wasn't the drawing (a phone saving battery stops at 30 pictures a second), so put it back.
+const pace = { sum: 0, n: 0, ms: 16, before: 0, done: false };
+function keepUp(ms) {
+  if (ms > 3000 || document.hidden) { pace.sum = pace.n = 0; return; } pace.sum += Math.min(ms, 100); if (++pace.n < 8 || pace.sum < 700) return; /* one hiccup counts for little */ pace.ms = pace.sum / pace.n; pace.sum = pace.n = 0; if (pace.done || clock < 1) return;
+  if (pace.before && pace.ms > pace.before * 0.9 && pace.ms < 36) { view.lighten(view.easy - 1); pace.done = true; return; }
+  if (pace.ms > 23) { pace.before = pace.ms; if (view.lighten(view.easy + 1)) pace.sum = pace.n = 0; else pace.done = true; } else pace.before = 0;
+}
+// A phone left alone while waiting for a friend would go dark and drop the line.
+let lit = null; const stayLit = async () => { try { if (!document.hidden && (link || net) && !lit) { lit = await navigator.wakeLock.request('screen'); lit.addEventListener('release', () => { lit = null; }); } else if (lit && !link && !net) lit.release(); } catch {} }; setInterval(stayLit, 3000);
+const howsLine = () => { const l = net?.link; if (!l?.ping) return ''; return `${l.direct ? 'Direct connection' : 'Through the relay'}, ${l.ping} ms. ${Math.round(1000 / pace.ms)} pictures a second`; };
 function tick(now) {
-  requestAnimationFrame(tick); const wall = Math.min(0.05, (now - last) / 1000 || 0.016), dt = slowT > 0 && !film ? wall * slowK : wall; last = now;
+  requestAnimationFrame(tick); const wall = Math.min(0.05, (now - last) / 1000 || 0.016), dt = slowT > 0 && !film ? wall * slowK : wall; keepUp(now - last); last = now;
   if (live()) {
     keyboard(wall); teach(wall);
     for (const h of hands.values()) { follow(h); obey(h, h.hand.tick(performance.now(), has(h), kind(h))); }
