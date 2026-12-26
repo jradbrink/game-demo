@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Rod hockey</title>
+<meta property="og:title" content="Rod hockey"><meta property="og:description" content="Tap to play me at rod hockey. No app or account needed."><meta name="description" content="Rod hockey for one thumb. Play the computer or a friend.">
+<meta name="claude:search" content="A playable 3D table hockey game, like the classic rod hockey board games. Pick a national team and play a cup or a single match: slide moulded hockey players along slots in glossy ice, then flick or aim to pass and shoot, with slow-motion goal replays. Play the computer, or a friend online, each on their own phone. Also called bordshockey, board hockey or rod hockey.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&display=swap">
+<style>
+:root{color-scheme:dark;--blue:#0b3f86;--gold:#ffc814;--red:#c8202f;--paper:#f7f7f4;--ink:#10161c;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;position:fixed;inset:0;width:100%}
+body{background:#2a1408;color:var(--paper);font:600 18px/1.35 "Barlow Condensed","Arial Narrow",sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;min-height:44px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+[hidden]{display:none!important}
+#bar{position:absolute;top:calc(var(--t) + 8px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+#bar button{pointer-events:auto;width:44px;padding:0;border-radius:10px;background:#10161ce0;display:grid;place-items:center}
+#score{display:flex;align-items:stretch;border-radius:8px;overflow:hidden;font-size:20px;line-height:40px;background:var(--ink)}
+#score span{padding:0 12px;white-space:nowrap}#score b{font-weight:800;font-size:30px;width:38px;text-align:center;font-variant-numeric:tabular-nums}
+#call{position:absolute;left:0;right:0;top:40%;text-align:center;font-weight:800;font-size:clamp(64px,26vw,170px);line-height:.9;pointer-events:none;color:#fff;text-shadow:0 4px 0 #a5101c,0 12px 34px #000b;opacity:0}
+#call.on{animation:pop 1.5s both}@keyframes pop{0%{opacity:0;transform:scale(.4) rotate(-6deg)}14%{opacity:1;transform:scale(1.12) rotate(-3deg)}22%,80%{opacity:1;transform:rotate(-3deg)}100%{opacity:0;transform:rotate(-3deg)}}
+#tip{position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 12px);text-align:center;pointer-events:none;transition:opacity .4s}
+#tip span{display:inline-block;background:var(--gold);color:var(--blue);font-weight:800;font-size:20px;padding:8px 16px;border-radius:10px}
+#film{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 calc(var(--t) + 62px) 0 #000,inset 0 calc(-1*var(--b) - 58px) 0 #000}
+#film span{position:absolute;bottom:calc(var(--b) + 18px);left:20px;right:20px;display:flex;justify-content:space-between}#film b{font-weight:800}
+#menu{position:absolute;left:0;right:0;bottom:0;padding:18px max(20px,calc(50vw - 230px)) calc(var(--b) + 18px);background:var(--blue);border-top:6px solid var(--gold);max-height:calc(100% - var(--t) - 20px);overflow:auto;touch-action:pan-y;opacity:.995}
+#menu h1{margin:0 0 8px;font-weight:800;font-size:46px;line-height:.95}
+#menu p{margin:0 0 12px;font-size:19px}
+#how{margin:0 0 14px;padding:0;list-style:none;font-size:19px}#how li{padding:2px 0}#how b{color:var(--gold);font-weight:800}
+#teams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+#teams button{background:#072c60;border-radius:10px;padding:6px 0 4px;font-size:clamp(13px,3.7vw,16px);line-height:1.1;border:3px solid transparent}
+#teams button[aria-pressed=true]{border-color:var(--gold);background:#1a57ad}#teams svg{display:block;margin:0 auto 2px;width:42px;height:36px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#072c60;border-radius:10px;padding:4px;margin:4px 0 0}
+.go .seg button{background:none;border-radius:7px;font-size:19px;font-weight:600;min-height:44px}.go .seg button[aria-pressed=true]{background:var(--paper);color:var(--blue);font-weight:800}
+.go{display:grid;gap:8px}.go button{border-radius:10px;font-size:22px;font-weight:800;min-height:52px;background:#1a57ad;color:#fff}.go button.main{background:var(--gold);color:var(--blue)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#road{display:grid;gap:4px;margin:0 0 12px;padding:0;list-style:none}#road li{display:flex;justify-content:space-between;gap:10px;background:#072c60;border-radius:8px;padding:7px 12px}#road .now{background:var(--gold);color:var(--blue);font-weight:800}#road .later{opacity:.75}
+#stats{display:grid;gap:7px;margin:0 0 14px}#stats div{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;align-items:center;text-align:center}#stats b{font-size:22px;font-weight:800}
+#stats i{display:block;height:7px;border-radius:4px;margin-top:3px;background:linear-gradient(90deg,var(--gold) var(--k),#ffffff55 var(--k))}
+#people{display:grid;gap:8px;margin-bottom:12px}#people button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px;padding:6px 16px;border-radius:10px;background:#1a57ad;text-align:left}#people button.main{background:var(--gold);color:var(--blue)}#people b{font-size:22px;font-weight:800}#people p{margin:0;padding:12px;border-radius:10px;background:#072c60;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}#people span{font-size:17px;text-align:right}
+#film em{font-style:normal}#cup{display:block;width:120px;height:120px;margin:0 auto 4px}
+@media (max-height:480px){#menu h1{font-size:32px}#teams{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){#call.on{animation-timing-function:steps(1)}}
+</style></head><body>
+<canvas id="c" aria-label="Table hockey board"></canvas>
+<div id="bar"><button id="pause" aria-label="Pause"><svg width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg></button>
+<div id="score" role="status"><span id="n0">Sweden</span><b id="s0">0</b><b id="s1">0</b><span id="n1">Finland</span></div>
+<button id="sound" aria-label="Sound" aria-pressed="true"><svg width="22" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 7v6h4l5 4V3L6 7z" fill="currentColor"/><path id="wave" d="M15 6q3 4 0 8M18 3q5 7 0 14"/></svg></button></div>
+<div id="film" hidden><span><b>Replay</b><em id="skip">Tap to skip</em></span></div>
+<div id="call" aria-live="assertive"></div><div id="tip" hidden><span></span></div>
+<div id="menu"><svg id="cup" viewBox="0 0 120 120" hidden aria-hidden="true"><path d="M28 20H10c0 26 10 36 27 38M92 20h18c0 26-10 36-27 38" fill="none" stroke="#e0a800" stroke-width="7"/><path d="M27 10h66c0 38-9 62-33 66C36 72 27 48 27 10z" fill="#ffc814"/><path d="M27 10h20c0 34 3 56 13 66C36 72 27 48 27 10z" fill="#ffe27a"/><path d="M53 74h14v16H53z" fill="#e0a800"/><path d="M38 90h44l5 18H33z" fill="#ffc814"/></svg>
+<h1 id="head">Rod hockey</h1><p id="sub">Choose your team</p>
+<div id="teams" role="group" aria-label="Your team"></div>
+<ol id="road" hidden></ol><div id="stats" hidden></div><div id="people" hidden></div>
+<ul id="how" hidden><li><b>Slide up or down</b> to skate</li><li><b>Flick</b> at a team-mate to pass, at the goal to shoot. No need to lift your thumb</li><li><b>Or drag sideways slowly</b> to aim, then let go</li><li><b>Tap to lunge</b> for the puck. Tap again to fight harder</li></ul>
+<div class="go"><button id="next" class="main">Play the cup</button><div class="seg" id="level" role="group" aria-label="Computer strength"><button data-l="easy">Easy</button><button data-l="medium">Medium</button><button data-l="hard">Hard</button></div><button id="cancel" hidden>Main menu</button><div class="pair" id="more"><button id="solo">Single match</button><button id="online">Play a friend</button></div></div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module" src="main.js"></script>
+</body></html>
