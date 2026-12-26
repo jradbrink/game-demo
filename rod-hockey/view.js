@@ -9,6 +9,7 @@ import { SKATER, GOALIE, PAINTS } from './figures.js';
 const NUMBERS = [[1, 4, 7, 21, 13, 10], [30, 5, 3, 19, 8, 27]];
 const ROD_X = [-1.6, -12.2, 7.6, 3.4, -20, 16.2];
 const ROD_H = -1.1;
+const SLOT = 0.42, DEEP = 1.9; // half the width of a slot, and how far down it goes
 
 const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; };
 const texture = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
@@ -51,7 +52,7 @@ function iceTexture(figs) {
     text('ISVIK', 0, 17.5, 4, '#1b4fa8'); text('ISVIK', 0, -17.5, 4, '#1b4fa8');
     // The slots the players run in
     c.lineCap = c.lineJoin = 'round';
-    for (const [t, col] of [[1.02, '#c3ccd1'], [0.66, '#2b343b']]) for (const f of figs) {
+    for (const [t, col] of [[SLOT * 2 + 0.5, 'rgba(150,166,176,.28)'], [SLOT * 2 + 0.22, '#c6d0d5']]) for (const f of figs) { // only the worn edge: the slot itself is cut out
       c.strokeStyle = col; c.lineWidth = t; c.beginPath(); f.path.pts.forEach(([x, z], i) => i ? c.lineTo(x, z) : c.moveTo(x, z)); c.stroke();
     }
     // Years of scuffs
@@ -99,7 +100,7 @@ const marksTexture = (n, T) => texture(canvas(256, 256, c => {
 }));
 
 export function createView(el, g) {
-  const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, stencil: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#2a1408');
@@ -110,41 +111,73 @@ export function createView(el, g) {
   const add = (geo, mat, x = 0, y = 0, z = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m; };
   const std = (color, roughness = 0.5, metalness = 0, o = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...o });
 
+  // The slots are real holes. Their openings are marked in the stencil first; then the ice and everything mirrored in it
+  // stay out of them, and what is down there shows only through them.
+  const outside = m => Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc }), inside = m => Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc });
+  { const lids = [], cuts = [], tone = (q, c) => { const k = new THREE.Color(c), n = q.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) k.toArray(a, i * 3); q.setAttribute('color', new THREE.BufferAttribute(a, 3)); q.deleteAttribute('uv'); return q; };
+    for (const f of g.figs) {
+      const p = f.path.pts, side = k => p.map(([x, z], i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x - (b[1] - a[1]) / l * k, z + (b[0] - a[0]) / l * k]; });
+      const cap = (q, r) => { const l = Math.hypot(q[0] - r[0], q[1] - r[1]), a0 = Math.atan2((q[1] - r[1]) / l, (q[0] - r[0]) / l); return [-60, -30, 0, 30, 60].map(d => { const a = a0 - d * Math.PI / 180; return [q[0] + Math.cos(a) * SLOT, q[1] + Math.sin(a) * SLOT]; }); };
+      const o = [...side(SLOT), ...cap(p.at(-1), p.at(-2)), ...side(-SLOT).reverse(), ...cap(p[0], p[1])], flat = new THREE.ShapeGeometry(shapeOf(o)).rotateX(-Math.PI / 2); lids.push(flat); cuts.push(tone(flat.clone().translate(0, -DEEP, 0).toNonIndexed(), '#0b0e11'));
+      const area = o.reduce((s, [x, z], i) => { const [a, b] = o[(i + 1) % o.length]; return s + x * b - a * z; }, 0), turn = area > 0 ? 1 : -1;
+      for (const [y0, y1, c] of [[0.02, -0.42, '#e4eaed'], [-0.42, -DEEP, '#20272d']]) { // the board is a white sheet, with a dark tray under it
+        const pos = [], nor = []; o.forEach(([x, z], i) => { const [a, b] = o[(i + 1) % o.length], l = Math.hypot(a - x, b - z) || 1, n = [-(b - z) / l * turn, 0, (a - x) / l * turn]; pos.push(x, y0, z, a, y0, b, a, y1, b, x, y0, z, a, y1, b, x, y1, z); for (let k = 0; k < 6; k++) nor.push(...n); });
+        const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); cuts.push(tone(q, c));
+      }
+    }
+    const lid = new THREE.Mesh(mergeGeometries(lids).translate(0, 0.02, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp })); lid.renderOrder = -10; scene.add(lid);
+    add(mergeGeometries(cuts), inside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide })), 0, 0, 0, false); }
+
   // Table, housing and boards
   const top = add(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.6 }), 0, -7, 0, false); top.rotation.x = -Math.PI / 2;
   add(ring(0.1, 2.2, 5.9), std('#14181d', 0.42), 0, -6.5, 0);
   // Under the see-through ice there is a white floor, with everything mirrored above it: that is the reflection.
-  const under = new THREE.Mesh(new THREE.ShapeGeometry(shapeOf(outline(0.6)), 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#dfe8ee' })); under.position.y = -6.9; scene.add(under);
+  const under = new THREE.Mesh(new THREE.ShapeGeometry(shapeOf(outline(0.6)), 1).rotateX(-Math.PI / 2), outside(new THREE.MeshBasicMaterial({ color: '#dfe8ee' }))); under.position.y = -6.9; scene.add(under);
   const iceGeo = new THREE.ShapeGeometry(shapeOf(outline(0.1)), 1); iceGeo.rotateX(-Math.PI / 2);
   { const p = iceGeo.attributes.position, uv = iceGeo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / W + 0.5, 0.5 - p.getZ(i) / L); }
-  const ice = add(iceGeo, new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.12, envMapIntensity: 0.35, transparent: true, opacity: 0.84 }), 0, 0.02, 0, false); ice.renderOrder = -2;
+  const ice = add(iceGeo, outside(new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.12, envMapIntensity: 0.35, transparent: true, opacity: 0.84 })), 0, 0.02, 0, false); ice.renderOrder = -2;
   add(ring(0, 1.5, 2.3), std('#f5f6f4', 0.35), 0, -0.3, 0); add(ring(-0.12, 0.3, 0.55), std('#f6c500', 0.4), 0, 0, 0, false);
   add(ring(-0.05, 1.7, 0.32), std('#b3121f', 0.45, 0, { envMapIntensity: 0.4 }), 0, 2, 0);
-  { // clear shields round both ends
-    const pts = outline(0.75, 20), pos = [], q = (a, b) => { if (Math.min(Math.abs(a[1]), Math.abs(b[1])) < L / 2 - CORNER - 0.1) return; pos.push(a[0], 2.2, a[1], b[0], 2.2, b[1], b[0], 5.2, b[1], a[0], 2.2, a[1], b[0], 5.2, b[1], a[0], 5.2, a[1]); };
-    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if (Math.sign(a[1]) === Math.sign(b[1])) q(a, b); }
-    const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.computeVertexNormals();
-    add(s, new THREE.MeshPhysicalMaterial({ color: '#dff2ff', transparent: true, opacity: 0.1, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }), 0, 0, 0, false);
+  // Clear plastic round both ends, leaning out a little and sloping away along the sides
+  const glassM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying vec3 n, e; varying vec2 u; void main() { u = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -p.xyz; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `varying vec3 n, e; varying vec2 u; void main() {
+      float f = 1.0 - abs(dot(normalize(n), normalize(e))), rim = pow(f, 2.5), s = u.x * 0.32 + u.y * 0.55;
+      float shine = smoothstep(0.42, 0.5, fract(s)) * smoothstep(0.62, 0.52, fract(s)) + 0.6 * smoothstep(0.7, 0.73, fract(s)) * smoothstep(0.78, 0.75, fract(s)), edge = smoothstep(0.93, 1.0, u.y);
+      gl_FragColor = vec4(mix(vec3(0.74, 0.87, 0.97), vec3(1.0), 0.5 * shine + edge), 0.17 + 0.34 * rim + 0.15 * shine * (0.4 + u.y) + 0.5 * edge);
+      #include <colorspace_fragment>
+    }` });
+  for (const s of [-1, 1]) {
+    const TALL = 4.8, ROWS = 6, r = CORNER + 0.12, cx = W / 2 - CORNER, cz = L / 2 - CORNER, p = []; // from one side, round the end, to the other
+    for (let i = 0; i <= 8; i++) p.push([W / 2 + 0.12, cz - 13 * (1 - i / 8), 1, 0]); for (let i = 1; i <= 14; i++) { const a = Math.PI / 2 * i / 14; p.push([cx + r * Math.cos(a), cz + r * Math.sin(a), Math.cos(a), Math.sin(a)]); }
+    const all = [...p, ...p.slice().reverse().map(([x, z, a, b]) => [-x, z, -a, b])], pos = [], uv = [], ix = [], top = []; let run = 0;
+    all.forEach(([x, z, a, b], i) => {
+      if (i) run += Math.hypot(x - all[i - 1][0], z - all[i - 1][1]); const k = Math.min(1, (z - cz + 13) / 13), h = TALL * k * k * (3 - 2 * k) + 0.02;
+      for (let j = 0; j <= ROWS; j++) { const t = j / ROWS, o = 1.5 * t * t * h / TALL; pos.push(x + a * o, 2.25 + h * t, (z + b * o) * s); uv.push(run / 10, t); if (i && j) { const q = i * (ROWS + 1) + j; ix.push(q, q - 1, q - ROWS - 2, q, q - ROWS - 2, q - ROWS - 1); } }
+      top.push(new THREE.Vector3(...pos.slice(-3)));
+    });
+    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(ix); q.computeVertexNormals(); const m = new THREE.Mesh(q, glassM); m.renderOrder = 4; scene.add(m);
+    const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 90, 0.1, 6), new THREE.MeshStandardMaterial({ color: '#eaf6ff', transparent: true, opacity: 0.75, roughness: 0.15, depthWrite: false })); lip.renderOrder = 5; scene.add(lip);
+    const foot = [5, 10, 15, 20].flatMap(i => [i, all.length - 1 - i]).map(i => { const [x, z, a, b] = all[i]; return new THREE.BoxGeometry(0.34, 0.75, 1.5).rotateY(Math.atan2(-b * s, a) ).translate(x + a * 0.2, 2.6, (z + b * 0.2) * s); }); add(mergeGeometries(foot), std('#f1f3f2', 0.4)); // holders
   }
 
   // Goals
-  const net = texture(canvas(128, 128, c => { c.strokeStyle = '#fff'; c.lineWidth = 5; for (let i = 0; i <= 128; i += 32) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 128); c.moveTo(0, i); c.lineTo(128, i); c.stroke(); } }));
-  net.wrapS = net.wrapT = THREE.RepeatWrapping; net.repeat.set(5, 2);
-  const lamps = [], frames = [];
+  // Moulded in one piece: a round front frame, and behind it a lattice that bulges out in two rounds
+  const lamps = [], frames = [], cage = (() => {
+    const H = 4.5, D = GOAL_DEPTH, parts = [], P3 = (x, y, z) => new THREE.Vector3(x, y, z), line = (pts, r, n = pts.length * 2, k = 6) => parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, k));
+    const low = u => D * (1 - Math.abs(u) ** 4) ** 0.5, high = u => { const a = Math.abs(u); return D * (a > 0.5 ? 0.7 * Math.sin(Math.PI * a) ** 0.55 : 0.7 - 0.24 * (1 + Math.cos(2 * Math.PI * a)) / 2); };
+    const at = (u, t) => P3(u * GOAL_HALF, 0.12 + (H - 0.12) * t, low(u) * (1 - t) + high(u) * t + 0.22 * Math.sin(Math.PI * t) * Math.min(1, 4 * (1 - Math.abs(u)))), across = Array.from({ length: 33 }, (_, i) => Math.sin((i / 32 - 0.5) * Math.PI)), ribs = Array.from({ length: 13 }, (_, i) => Math.sin(((i + 1) / 14 - 0.5) * Math.PI) );
+    for (const x of [-1, 1]) line([P3(x * GOAL_HALF, 0, 0), P3(x * GOAL_HALF, H, 0)], 0.27, 1, 12); line([P3(-GOAL_HALF, H, 0), P3(GOAL_HALF, H, 0)], 0.27, 1, 12); // the frame
+    for (const x of [-1, 1]) parts.push(new THREE.SphereGeometry(0.27, 12, 8).translate(x * GOAL_HALF, H, 0));
+    line(across.map(u => at(u, 0)), 0.2, 48, 8); line(across.map(u => at(u, 1)), 0.17, 48, 8); for (const t of [0.2, 0.4, 0.6, 0.8]) line(across.map(u => at(u, t)), 0.085, 40, 5);
+    for (const u of ribs) { line([0, 0.33, 0.66, 1].map(t => at(u, t)), 0.085, 6, 5); line([P3(u * GOAL_HALF, H, 0), at(u, 1)], 0.085, 1, 5); }
+    line(across.slice(2, -2).map(u => P3(u * GOAL_HALF, H, high(u) * 0.5)), 0.085, 40, 5); return mergeGeometries(parts);
+  })();
   for (const s of [-1, 1]) {
-    const grp = new THREE.Group(), pipes = [], mesh = [], redM = std('#d3202f', 0.35), H = 3.9, b = GOAL_HALF - 0.7, D = GOAL_DEPTH;
-    const tube = (a, c, r = 0.27) => pipes.push(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(...a), new THREE.Vector3(...c)), 1, r, 10));
-    for (const x of [-1, 1]) { tube([x * GOAL_HALF, 0, 0], [x * GOAL_HALF, H, 0]); tube([x * GOAL_HALF, 0.2, 0], [x * b, 0.2, D], 0.2); tube([x * GOAL_HALF, H, 0], [x * b, H * 0.8, D * 0.55], 0.14); tube([x * b, H * 0.8, D * 0.55], [x * b, 0.2, D], 0.14); }
-    tube([-GOAL_HALF - 0.1, H, 0], [GOAL_HALF + 0.1, H, 0]); tube([-b, 0.2, D], [b, 0.2, D], 0.2);
-    const nm = new THREE.MeshBasicMaterial({ color: '#ff5562', map: net, alphaMap: net, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
-    const quad = (...v) => { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(v.flat(), 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); q.setIndex([0, 1, 2, 0, 2, 3]); mesh.push(q); };
-    quad([-b, 0, D], [b, 0, D], [b, H * 0.8, D * 0.55], [-b, H * 0.8, D * 0.55]); quad([-b, H * 0.8, D * 0.55], [b, H * 0.8, D * 0.55], [GOAL_HALF, H, 0], [-GOAL_HALF, H, 0]);
-    for (const x of [-1, 1]) quad([x * GOAL_HALF, 0, 0], [x * b, 0, D], [x * b, H * 0.8, D * 0.55], [x * GOAL_HALF, H, 0]);
-    const pipe = new THREE.Mesh(mergeGeometries(pipes), redM); pipe.castShadow = true; grp.add(pipe, new THREE.Mesh(mergeGeometries(mesh), nm)); frames.push(redM);
+    const grp = new THREE.Group(), redM = new THREE.MeshPhysicalMaterial({ color: '#d5121f', roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.2 }), pipe = new THREE.Mesh(cage, redM); pipe.castShadow = pipe.receiveShadow = true; grp.add(pipe); frames.push(redM);
     grp.position.z = s * GOAL_Z; grp.rotation.y = s < 0 ? Math.PI : 0; scene.add(grp);
-    const im = grp.clone(); im.scale.y = -1; im.traverse(m => { m.castShadow = false; }); scene.add(im);
+    const im = new THREE.Mesh(cage, outside(new THREE.MeshBasicMaterial({ color: '#c0424b' }))); im.position.copy(grp.position); im.rotation.copy(grp.rotation); im.scale.y = -1; scene.add(im);
     const lm = std('#7a0f16', 0.25, 0, { emissive: '#ff1a1a', emissiveIntensity: 0 });
-    add(new THREE.SphereGeometry(1.1, 20, 12, 0, 7, 0, Math.PI / 2), lm, 0, 2.3, s * (L / 2 + 0.8)); lamps.push(lm);
+    add(new THREE.SphereGeometry(0.85, 20, 12, 0, 7, 0, Math.PI / 2), lm, 0, 2.3, s * (L / 2 + 1.35)); lamps.push(lm);
   }
 
   // Rods, handles and players
@@ -154,13 +187,14 @@ export function createView(el, g) {
     const q = new THREE.LatheGeometry(pr.map(([x, y]) => new THREE.Vector2(x, y)), 20); q.rotateX(Math.PI / 2); return q;
   })();
   const markG = new THREE.BoxGeometry(0.36, 0.2, 6); markG.translate(0, 1.25, 3.6);
-  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.3 }), mirror = new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' }), none = new THREE.BufferGeometry();
+  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.3 }), mirror = outside(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' })), pegM = inside(std('#aeb6bc', 0.3, 0.9)), pegG = new THREE.CylinderGeometry(0.24, 0.24, DEEP, 10).translate(0, -DEEP / 2, 0), none = new THREE.BufferGeometry();
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   plastic.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float metal; varying float vMetal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = metal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMetal;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.85 * vMetal; roughnessFactor = mix(roughnessFactor, 0.3, vMetal);'); };
   const men = g.figs.map(f => {
     const m = add(none, plastic), im = new THREE.Mesh(none, mirror); m.scale.setScalar(SIZE); im.scale.set(SIZE, -SIZE, SIZE); scene.add(im); m.rotation.order = im.rotation.order = 'YXZ';
     const F = FIGS[f.goalie ? 1 : 0], no = new THREE.Mesh(shell(F.marks), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); no.receiveShadow = true; m.add(no);
+    m.add(new THREE.Mesh(pegG, pegM)); // the peg he turns on, down in the slot
     const sh = new THREE.Mesh(none, ghost); sh.castShadow = true; m.castShadow = false; m.add(sh); // a simpler twin throws the shadow
     const s = f.team ? -1 : 1, rod = new THREE.Group(), kn = std('#fff', 0.65), mk = std('#fff', 0.5), grip = new THREE.Mesh(gripG, kn), bar = new THREE.Mesh(rodG, steel), mark = new THREE.Mesh(markG, mk);
     for (const q of [grip, bar]) q.castShadow = true; rod.add(grip, bar, mark); rod.position.set(ROD_X[f.i] * s, ROD_H, 0); rod.rotation.order = 'YXZ'; rod.rotation.y = f.team ? Math.PI : 0; scene.add(rod);
@@ -178,7 +212,7 @@ export function createView(el, g) {
     });
   }
   const puck = add(new THREE.CylinderGeometry(PUCK_R, PUCK_R, 0.75, 28), std('#101214', 0.55));
-  const puckIm = new THREE.Mesh(puck.geometry, new THREE.MeshBasicMaterial({ color: '#5a646b' })); scene.add(puckIm);
+  const puckIm = new THREE.Mesh(puck.geometry, outside(new THREE.MeshBasicMaterial({ color: '#5a646b' }))); scene.add(puckIm);
   // Marks painted on the ice: a ring with a dark edge, so it shows on white ice, dark slots and the logo alike.
   // Part of the ring can be in a second colour: that is the warning, or the progress when winning the puck.
   const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -205,10 +239,10 @@ export function createView(el, g) {
   // The slot your man runs in is lit, so you see where he can go even with a thumb over him.
   const lane = g.figs.map(f => {
     const pts = f.path.pts, pos = [], ix = [];
-    pts.forEach(([x, z], i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * 0.33, nz = (b[0] - a[0]) / l * 0.33; pos.push(x - nx, 0.05, z - nz, x + nx, 0.05, z + nz); if (i) { const k = i * 2; ix.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
+    pts.forEach(([x, z], i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * SLOT, nz = (b[0] - a[0]) / l * SLOT; pos.push(x - nx, -0.5, z - nz, x + nx, -0.5, z + nz); if (i) { const k = i * 2; ix.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setIndex(ix); return q;
   });
-  const rails = [0, 1].map(() => { const m = new THREE.Mesh(none, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false })); m.renderOrder = -1; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
+  const rails = [0, 1].map(() => { const m = new THREE.Mesh(none, inside(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false }))); m.renderOrder = -1; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
   // Rings that spread when something happens
   const waves = [0, 1, 2].map(() => Object.assign(ringMark(3, 0.3, -0.8), { t: 0, size: 1 })); let wn = 0;
   // Aiming: a dotted line on the ice, a ring round the target and an arrow hanging over it, above any thumb
