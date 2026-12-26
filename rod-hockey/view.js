@@ -30,26 +30,29 @@ function ring(inner, outer, h) {
 function iceTexture(figs) {
   const k = 22;
   return texture(canvas(W * k, L * k, (c, w, h) => {
-    c.fillStyle = '#f3f7f9'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f7f9fa'; c.fillRect(0, 0, w, h);
     c.translate(w / 2, h / 2); c.scale(k, k);
     const line = (z, t, col) => { c.fillStyle = col; c.fillRect(-W / 2, z - t / 2, W, t); };
     const disc = (x, z, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); };
-    const circ = (x, z, r, col, t = 0.3) => { c.strokeStyle = col; c.lineWidth = t; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); };
-    const text = (s, x, z, size, col, turn = 0, max) => { c.save(); c.translate(x, z); c.rotate(turn); c.fillStyle = col; c.font = `800 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, 0, size * 0.04, max); c.restore(); };
-    const red = '#cf2233', blue = '#1b4fa8';
+    const circ = (x, z, r, col, t = 0.32) => { c.strokeStyle = col; c.lineWidth = t; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); };
+    const bar = (x, z, w, h, col) => { c.fillStyle = col; c.fillRect(x - w / 2, z - h / 2, w, h); };
+    const red = '#c4101f', blue = '#12318c';
     for (const s of [-1, 1]) {
-      c.fillStyle = '#8fc6ea'; c.beginPath(); c.arc(0, s * GOAL_Z, 8.4, s > 0 ? Math.PI : 0, s > 0 ? 0 : Math.PI); c.fill();
-      c.strokeStyle = red; c.lineWidth = 0.28; c.stroke();
-      line(s * GOAL_Z, 0.35, red); line(s * 11.5, 1, blue);
-      for (const x of [-12.5, 12.5]) { circ(x, s * 22.5, 5.2, red); disc(x, s * 22.5, 0.7, red); }
+      // The big grey half circle in front of the goal, with a fine dotted screen as in print
+      const area = () => { c.beginPath(); c.arc(0, s * GOAL_Z, 11.6, s > 0 ? Math.PI : 0, s > 0 ? 0 : Math.PI); c.closePath(); };
+      c.save(); area(); c.fillStyle = '#98a1ac'; c.fill(); c.clip(); c.fillStyle = 'rgba(255,255,255,.3)';
+      for (let x = -11.7, i = 0; x < 11.8; x += 0.3, i++) for (let z = (i % 2) * 0.15; z < 11.8; z += 0.3) c.fillRect(x, s * (GOAL_Z - z) - 0.05, 0.1, 0.1);
+      c.restore(); area(); c.strokeStyle = red; c.lineWidth = 0.32; c.stroke();
+      line(s * GOAL_Z, 0.32, red); line(s * 10.5, 0.75, blue);
+      for (const x of [-13.6, 13.6]) {
+        const z = s * 21.6; circ(x, z, 5.4, red); disc(x, z, 0.62, red); disc(x, s * 7.4, 0.5, red);
+        for (const a of [-1, 1]) { // the face-off marks: a short T on each side of the spot, and two ticks outside the ring
+          bar(x, z + a * 1.75, 0.16, 0.8, red); bar(x, z + a * 1.35, 1.5, 0.16, red);
+          for (const b of [-0.6, 0.6]) bar(x + a * 5.85, z + b, 0.8, 0.16, red);
+        }
+      }
     }
-    line(0, 1, red);
-    // Made-up sponsors, as on any well used board
-    disc(0, 0, 6.6, '#12181f'); circ(0, 0, 6.1, '#ffffff', 0.22); text('NORDIS', 0, -0.2, 3.5, '#ffffff', 0, 11);
-    const ad = (x, z, r, bg, fg, s, size) => { disc(x, z, r, bg); text(s, x, z, size, fg, 0, r * 1.75); };
-    ad(-12.5, 22.5, 4.4, '#f6c500', '#15202b', 'BRÄDET', 3); ad(12.5, 22.5, 4.4, '#15508f', '#ffffff', 'Puckbox', 2.7);
-    ad(-12.5, -22.5, 4.4, '#e2571e', '#ffffff', 'Kakel', 3.3); ad(12.5, -22.5, 4.4, '#f6c500', '#15202b', 'GLID', 3.6);
-    text('ISVIK', 0, 17.5, 4, '#1b4fa8'); text('ISVIK', 0, -17.5, 4, '#1b4fa8');
+    line(0, 0.8, red); circ(0, 0, 5.4, blue); disc(0, 0, 0.45, blue); circ(-W / 2, 0, 3.6, red);
     // The slots the players run in
     c.lineCap = c.lineJoin = 'round';
     for (const [t, col] of [[SLOT * 2 + 0.5, 'rgba(150,166,176,.28)'], [SLOT * 2 + 0.22, '#c6d0d5']]) for (const f of figs) { // only the worn edge: the slot itself is cut out
