@@ -71,7 +71,7 @@ function call(s) { if (attract) return; const c = $('call'); c.textContent = s; 
 let clock = 0, tape = [], scored = 0, film = null;
 // One frame of the tape. Old frames are written over, so a match makes no rubbish to clear away.
 const blank = () => ({ t: 0, figs: g.figs.map(() => [0, 0, 0, 0]), puck: [0, 0, 0] }), current = blank(), spare = [];
-function snap(q, sway) { q.t = clock; g.figs.forEach((f, i) => { const a = q.figs[i]; a[0] = f.x; a[1] = f.z; a[2] = f.a + (sway ? view.swayOf(f) : 0); a[3] = f.s; }); q.puck[0] = g.puck.x; q.puck[1] = g.puck.y; q.puck[2] = g.puck.z; return q; }
+function snap(q, sway) { q.t = clock; g.figs.forEach((f, i) => { const a = q.figs[i]; a[0] = f.x; a[1] = f.z; a[2] = f.a + f.look + (sway ? view.swayOf(f) : 0); a[3] = f.s; }); q.puck[0] = g.puck.x; q.puck[1] = g.puck.y; q.puck[2] = g.puck.z; return q; }
 function goal(t) {
   view?.lamp(t); if (attract) return;
   score(); call(g.long === t ? 'Goalie goal!' : 'Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
@@ -248,7 +248,7 @@ function obey(h, list) {
   const s = h.team ? -1 : 1;
   for (const [what, a, b, power, aimed] of list) {
     if (what === 'slide') { if (!h.f.goalie) g.push(h.f, a); if (h.team === 0 && g.owner === h.f) learn('slide', b); }
-    else if (what === 'flick') { if (has(h)) { const [x, z] = aimed ? steady(h, a, b, power).dir : view.toIce(h.f, a * s, b * s), k = g.flick(h.f, x, z, power); if (h.team === 0) learn(k); } h.aimed = null; }
+    else if (what === 'flick') { if (has(h)) { const [x, z] = aimed ? steady(h, a, b, power).dir : view.toIce(h.f, a * s, b * s), k = g.flick(h.f, x, z, power); if (h.team === 0) learn(k === 'rim' ? 'pass' : k); } h.aimed = null; }
     else if (what === 'tap') { // go for it: a shot with the puck, a lunge without. A tap begun before he had the puck was meant as a lunge
       if (has(h) && !h.began) continue; const k = g.tap(h.f); if (h.team === 0 && (k === 'shot' || k === 'queued')) { learn('shot'); if (!tapShot) { tapShot = true; store.set('rod-tapshot', '1'); } }
     } else g.poke(h.f); // a sideways flick lunges too

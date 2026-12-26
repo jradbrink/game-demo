@@ -73,7 +73,7 @@ export function createMatch(link, g, { host, peer, happened, now = () => perform
   function show() {
     const o = g.owner, w = g.winning;
     say({ n: ++since, t: r2(now()), k: done, gm: game, pz: net.paused ? 1 : 0, ag: again, ph: PHASES.indexOf(g.phase), sc: g.score, w: g.winner, sr: g.scorer, lo: g.long,
-      p: [P.x, P.z, P.y, P.vx, P.vz].map(r2), s: g.figs.map(f => r2(f.s)), a: g.figs.map(f => r2(f.a)), sp: [r2(g.figs[0].spread || 0), r2(g.figs[6].spread || 0)],
+      p: [P.x, P.z, P.y, P.vx, P.vz].map(r2), s: g.figs.map(f => r2(f.s)), a: g.figs.map(f => r2(f.a + f.look)), sp: [r2(g.figs[0].spread || 0), r2(g.figs[6].spread || 0)],
       o: o ? o.id : -1, rl: o?.rel ? o.rel.shot ? 2 : 1 : 0, to: g.pass ? g.pass.to.id : -1, sh: g.shot ? g.shot.team : -1, th: r2(g.threat), wi: w ? [w.f.id, r2(w.k)] : 0,
       ac: g.pick.map(f => f ? f.id : -1), hot: g.figs.reduce((v, f, i) => v | (f.hot > g.now ? 1 << i : 0), 0), ev: log.slice(), st: g.phase === 'goal' || g.phase === 'over' ? Object.values(g.stats).flat().map(r2) : 0 });
   }

@@ -305,7 +305,7 @@ export function createView(el, g) {
       const q = men[i], f = g.figs[i]; let to = 0, rate = 14;
       if (q.hit > 0) { q.hit -= dt; const t = 0.3 - q.hit; if (t <= dt * 1.5) q.sway = Math.min(q.sway, -0.75 * q.force); to = t < 0.09 ? 0.85 * q.force : 0; rate = t < 0.09 ? 45 : 13; }
       else if (g.owner === f && f.rel) { to = f.rel.shot ? -0.95 : -0.45; rate = 38; }
-      else if (g.owner === f && aim) { to = aim.kind === 'pass' ? -0.2 : -0.3 - 0.5 * (aim.power ?? 0.5); rate = 16; }
+      else if (g.owner === f && aim) { to = aim.kind === 'pass' || aim.kind === 'rim' ? -0.2 : -0.3 - 0.5 * (aim.power ?? 0.5); rate = 16; }
       q.sway += (to - q.sway) * (1 - Math.exp(-rate * dt));
       q.tv += (-520 * q.tilt - 17 * q.tv) * dt; q.tilt = Math.max(-0.4, Math.min(0.4, q.tilt + q.tv * dt));
     }
@@ -369,9 +369,9 @@ export function createView(el, g) {
       // aim: more power gives bigger, hotter dots that run faster
       dots.visible = !!aim; mark.visible = pin.visible = !!aim && aim.kind !== 'clear';
       if (aim) {
-        const pw = Math.max(0, Math.min(1, aim.power ?? 0.5)), pass = aim.kind === 'pass', dx = aim.x - px, dz = aim.z - pz, l = Math.hypot(dx, dz) || 1, gap = 2.3, from = 2.4 + (calm ? 0 : time * (6 + 18 * pw) % gap), end = l - (pass ? 4 : 0.5); let n = 0;
+        const pw = Math.max(0, Math.min(1, aim.power ?? 0.5)), pass = aim.kind === 'pass' || aim.kind === 'rim', line = [[px, pz], ...(aim.way || [[aim.x, aim.z]])], legs = line.slice(1).map(([x, z], i) => Math.hypot(x - line[i][0], z - line[i][1])), l = legs.reduce((s, q) => s + q, 0) || 1, gap = 2.3, from = 2.4 + (calm ? 0 : time * (6 + 18 * pw) % gap), end = l - (pass ? 4 : 0.5); let n = 0, leg = 0, gone = 0;
         tint.copy(YOU).lerp(HOT, 0.35 + 0.65 * pw); dots.material.color.copy(tint); dummy.rotation.set(0, 0, 0);
-        for (let d = from; d < end && n < 48; d += gap) { dummy.position.set(px + dx / l * d, 0.16, pz + dz / l * d); dummy.scale.setScalar((1.15 + 0.85 * pw) * Math.min(1, (d - 1.8) / 2, (end - d) / 1.5 + 0.3)); dummy.updateMatrix(); dots.setMatrixAt(n++, dummy.matrix); }
+        for (let d = from; d < end && n < 48; d += gap) { while (leg < legs.length - 1 && d > gone + legs[leg]) gone += legs[leg++]; const [ax, az] = line[leg], [bx, bz] = line[leg + 1], e = (d - gone) / (legs[leg] || 1); dummy.position.set(ax + (bx - ax) * e, 0.16, az + (bz - az) * e); dummy.scale.setScalar((1.15 + 0.85 * pw) * Math.min(1, (d - 1.8) / 2, (end - d) / 1.5 + 0.3)); dummy.updateMatrix(); dots.setMatrixAt(n++, dummy.matrix); }
         dots.count = n; dots.instanceMatrix.needsUpdate = true;
         const tx = pass && aim.to ? aim.to.x : aim.x, tz = pass && aim.to ? aim.to.z : aim.z, bob = calm ? 0 : Math.abs(Math.sin(time * 5)) * 0.9;
         mark.position.set(tx, 0.15, tz); mark.u.R.value = pass ? 3.5 : 1.7; mark.u.base.value.copy(tint); mark.u.fill.value = pass ? 0.35 : 0.8;
