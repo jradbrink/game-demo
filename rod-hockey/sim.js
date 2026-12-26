@@ -72,16 +72,16 @@ const wrap = a => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.
 export const LEVELS = {
   easy: { slide: 26, think: 0.62, miss: 2.6, poke: 1.7, pass: 52, shot: 138, eye: 0.5, snap: 0.15, wait: 0.12, goalie: 7, lag: 0.38, react: 0.28, dive: 20, sway: 1.8, reads: 0.12 },
   medium: { slide: 33, think: 0.52, miss: 2.3, poke: 1.25, pass: 60, shot: 150, eye: 0.7, snap: 0.4, wait: 0.2, goalie: 9, lag: 0.24, react: 0.16, dive: 43, sway: 1.4, reads: 0.25 },
-  hard: { slide: 44, think: 0.5, miss: 1.1, poke: 0.9, pass: 68, shot: 184, eye: 1, snap: 0.6, wait: 0.4, goalie: 16, lag: 0.12, react: 0.113, dive: 63, sway: 0.95, reads: 0.6 },
+  hard: { slide: 44, think: 0.45, miss: 1.3, poke: 0.9, pass: 68, shot: 184, eye: 1, snap: 0.6, wait: 0.1, goalie: 16, lag: 0.12, react: 0.113, dive: 68, sway: 0.95, reads: 0.7 },
 };
 export const mix = (a, b, k) => Object.fromEntries(Object.keys(a).map(q => [q, a[q] + (b[q] - a[q]) * k]));
-const MATE = { ...LEVELS.medium, goalie: 11.5, lag: 0.195, react: 0.1425, dive: 48.5, sway: 1.175, reads: 0.325 }; // your own goalie against hard: a bit better than medium's, however good theirs gets
+const MATE = { ...LEVELS.medium, goalie: 12.4, lag: 0.173, react: 0.131, dive: 53, sway: 1.06, reads: 0.41 }; // your own goalie against hard: a bit better than medium's, however good theirs gets
 // Winning the puck, in seconds with the stick on it. win: the computer needs this long. grip: the computer keeps it this long against you.
 // win is never under 0.55: a thumb needs about 0.35 to notice the warning and flick.
 // quick: how much longer a shot first time takes him to see. cut: how far off a person's pass a man standing in its way can reach.
 for (const l of Object.values(LEVELS)) Object.assign(l, { quick: 1.2, cut: 0.75, hold: 0, build: 0 });
 Object.assign(LEVELS.easy, { rim: 0.25, win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { rim: 0.45, win: 0.62, grip: 0.5, jab: 0.7 }); // Hard is clever rather than hurried: he passes until there is a good chance, and the goalies keep the puck instead of spilling it.
-Object.assign(LEVELS.hard, { hold: 1, build: 3, quick: 1, cut: 1.05, rim: 0.6, win: 0.55, grip: 0.5, jab: 0.64 });
+Object.assign(LEVELS.hard, { hold: 1, build: 2, quick: 0.92, cut: 1.05, rim: 0.6, win: 0.55, grip: 0.5, jab: 0.64 });
 // jab: how much of the fight you win at once when a lunge (a tap) reaches the computer's puck.
 const REACH = 7.2; const LUNGE = REACH + 1.4; // from his peg to a puck he can get his stick on
 // A tap with the puck: a quick shot at the middle, weaker than a flick. first: tapped just as a pass arrives.
