@@ -95,6 +95,7 @@ const TURN = 0.8; // how far round a goalie turns, about 45 degrees
 const LONG = { power: 0.7, off: 0.24, speed: 175, wide: 1.6, blind: 0.3, late: 0.5 };
 const CALM = 0.35; // after a catch nobody can touch the puck for this long
 // How far along his slot each man likes to stand (goalie, two defenders, centre, two wings).
+const WINGS = { speed: 40, early: 44, lane: 3.3 };
 const ATTACK = [0.5, 0.6, 0.55, 0.78, 0.52, 0.58], DEFEND = [0.5, 0.22, 0.22, 0.27, 0.18, 0.18];
 
 // Round the boards: a flick at them from his own end that nobody is there for. The puck hugs the boards, round the corner
@@ -163,9 +164,14 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   g.active = team => {
     const own = g.owner?.team === team ? g.owner : g.pass?.to.team === team ? g.pass.to : null, now = g.pick[team];
     if (own) { if (own !== now) g.since[team] = g.clock; return g.pick[team] = own; }
+    if (g.phase === 'goal' && now) return now; // nobody new once it is in
     const [x, z] = play(), reach = g.owner || g.pass ? REACH : 4.8, cost = f => { const n = f.path.near(x, z); return n.dist + Math.abs(n.s - f.s) * 0.3 + Math.max(0, n.dist - reach) * 2; };
     let best = null, bd = 1e9; for (const f of figs) if (f.team === team && !f.goalie) { const d = cost(f); if (d < bd) { bd = d; best = f; } }
     if (now && !now.goalie && now !== best) {
+      // A loose puck close in front of your man is still his, even a little past the end of his slot: a rebound he has just struck
+      // must not hand the thumb to a wing on the far side.
+      const away = f => Math.hypot(P.x - f.x, P.z - f.z);
+      if (!g.brains[team] && !g.owner && !g.pass && away(now) < 13 && away(best) > away(now) * 1.5 && Math.hypot(P.vx, P.vz) > 12) return now;
       const lost = now.path.near(x, z).dist > reach, held = g.clock - g.since[team];
       if (g.shot || held < (lost ? 0.5 : 0.7) || cost(now) - bd < (lost ? 2 : now.hand > 0 ? 9 : 5)) return now;
     }
@@ -231,6 +237,12 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     }
     return { p, x: best };
   }
+  // Is this wing free, and somewhere worth a pass from the man with the puck? Shown on the ice.
+  g.free = f => {
+    const own = g.owner; if (!own || own === f || own.team !== f.team || own.goalie || f.i < 4 || g.phase !== 'play' || own.rel) return false;
+    const up = f.z * f.up; if (up < 7 || up > GOAL_Z - 3 || net(own.x, own.z, f.x, f.z)) return false;
+    return figs.every(o => o.team === f.team || o.goalie || gap(o.x, o.z, own.x, own.z, f.x, f.z) > WINGS.lane);
+  };
   g.chance = f => look(f).p; // 0..1, how good a shot from here is right now
 
   // The way round the boards from f to the wing on one side (-1 left, 1 right): out to the boards, along them, and off them to his stick.
@@ -305,7 +317,8 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   }
   function support(f, v) { // men without the puck drift to a useful spot
     const own = g.owner || g.pass?.to, k = !own ? 0.35 : own.team === f.team ? 1 : 0;
-    const depth = clamp((P.z * f.up + 30) / 45, 0, 1) * k, len = f.path.len, base = (DEFEND[f.i] + (ATTACK[f.i] - DEFEND[f.i]) * depth) * len;
+    const rush = !g.brains[f.team] && f.i > 3 && k === 1 && own.i > 0; if (rush) v = WINGS.speed; // your wings go with the attack at once, so there is somebody to pass to
+    const depth = clamp((P.z * f.up + (rush ? WINGS.early : 30)) / 45, 0, 1) * k, len = f.path.len, base = (DEFEND[f.i] + (ATTACK[f.i] - DEFEND[f.i]) * depth) * len;
     if (k < 1) f.open = null;
     else if (!f.open || g.clock > f.open.next) { // look for a place nearby where a pass can reach him
       const [ox, oz] = [own.x, own.z]; let best = 1e9, s = base;

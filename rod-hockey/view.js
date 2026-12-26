@@ -238,7 +238,7 @@ export function createView(el, g) {
   };
   const YOU = new THREE.Color('#ffb400'), THEM = new THREE.Color('#e5283a'), OTHER = new THREE.Color('#2f8cff'), RED = new THREE.Color('#ff1f2d'), WHITE = new THREE.Color('#ffffff'), HOT = new THREE.Color('#ff3d00');
   const colourOf = t => t ? (above ? OTHER : THEM) : YOU;
-  const halo = [0, 1].map(() => Object.assign(ringMark(3.1, 0.34, -0.9), { has: 0, pop: 0 })), spot = ringMark(1.75, 0.2, 2, true);
+  const halo = [0, 1].map(() => Object.assign(ringMark(3.1, 0.34, -0.9), { has: 0, pop: 0 })), spot = ringMark(1.75, 0.2, 2, true), free = [0, 1].map(() => Object.assign(ringMark(2.5, 0.16, -0.95), { k: 0 })); // free: a thin ring under a wing who can be passed to
   // The slot your man runs in is lit, so you see where he can go even with a thumb over him.
   const lane = g.figs.map(f => {
     const pts = f.path.pts, pos = [], ix = [];
@@ -294,6 +294,20 @@ export function createView(el, g) {
   }
   const relabel = () => { ice.material.map = iceTexture(g.figs); ice.material.needsUpdate = true; };
   relabel();
+  // Where the replay is filmed from, and which of three places sees the puck best: from the others somebody may stand in the way.
+  const seat = (side, e, pz) => [side * 16, 29, e * Math.min(GOAL_Z - 40, Math.max(-12, pz * e - 21))];
+  const bestSide = (tape, e) => {
+    let best = 1, least = 1e9;
+    for (const side of [1, -1, 0.15]) {
+      let bad = side === 0.15 ? 1.5 : 0;
+      tape.forEach((q, n) => {
+        const [px, , pz] = q.puck, [cx, cy, cz] = seat(side, e, pz), dx = cx - px, dz = cz - pz, d = Math.hypot(dx, dz);
+        if (q.figs.some(([x, z], i) => { const t = ((x - px) * dx + (z - pz) * dz) / d, off = Math.abs((x - px) * dz - (z - pz) * dx) / d; return t > 0 && t * cy / d < 7 && off < (g.figs[i].goalie ? 3.4 : 1.9); })) bad += 0.3 + 4 * (n / tape.length) ** 4; // the end matters most
+      });
+      if (bad < least) { least = bad; best = side; }
+    }
+    return best;
+  };
   const cine = new THREE.PerspectiveCamera(30, 1, 4, 600), look = new THREE.Vector3(), calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let shake = 0;
 
   // How a man swings his stick. Only for show: the puck leaves when the rules say so. He draws back while
@@ -330,6 +344,7 @@ export function createView(el, g) {
       return [(dx * by - dy * bx) / d, (ax * dy - ay * dx) / d];
     },
     // now: { figs: [[x, z, a, s]], puck: [x, y, z] }, live or from a replay. shot: null, { replay: goal end } or { intro: 0..1 }
+    bestSide,
     draw(dt, active, now, aim, shot) {
       const replay = !!shot?.replay, own = replay ? null : g.owner; time += dt; swings(dt, replay ? null : aim);
       for (let i = 0; i < men.length; i++) {
@@ -349,6 +364,11 @@ export function createView(el, g) {
         // The warning grows from the side the danger comes from, the win from the side of the puck.
         const o = threat ? nearest(t, px, pz) : null; u.dir.value = Math.atan2((o ? o.z : pz) - f.z, (o ? o.x : px) - f.x);
         rail.geometry = lane[f.id]; rail.material.color.copy(c); rail.material.opacity = aim && has ? 0.3 : 1; // while he aims, the dotted line matters more
+      }
+      for (let i = 0; i < 2; i++) {
+        const w = free[i], t = own && active[own.team] === own ? own.team : -1, f = t < 0 ? null : g.figs[t * 6 + 4 + i], on = !!f && !shot && !aim && !!g.free?.(f);
+        if (on) { w.position.x = f.x; w.position.z = f.z; w.u.base.value.copy(colourOf(t)); } w.k = ease(w.k, on ? 1 : 0, on ? 16 : 10, dt); w.visible = w.k > 0.03 && !shot;
+        w.u.alpha.value = w.k * 0.85; w.u.R.value = 2.5 + (calm ? 0 : 0.35 * Math.sin(time * 6));
       }
       // A ring round the puck finds it on the logo and in the slots: white when it is loose or yours, else in the colour of whoever has it.
       spot.position.set(px, 0.1, pz); spot.visible = !shot && g.phase !== 'goal' && py < 3; spot.u.base.value.copy(own && active[own.team] !== own ? colourOf(own.team) : WHITE);
@@ -385,7 +405,7 @@ export function createView(el, g) {
       let use = cam;
       if (shot) {
         use = cine; cine.aspect = vw / vh; let lift = 0;
-        if (shot.replay) { const e = shot.replay; cine.fov = vw < vh ? 56 : 34; cine.position.set(shot.side * 17, 21, e * (GOAL_Z - 36)); v.set(px * 0.5, 1.5, e * (GOAL_Z - 5) * 0.65 + pz * 0.35); if (!shot.k) look.copy(v); look.lerp(v, Math.min(1, dt * 6)); shot.k = 1; cine.lookAt(look); }
+        if (shot.replay) { const e = shot.replay; cine.fov = vw < vh ? 56 : 34; cine.position.set(...seat(shot.side, e, pz)); v.set(px * 0.5, 1.5, e * GOAL_Z * 0.5 + pz * 0.5); /* the puck and the net both in the picture */ if (!shot.k) look.copy(v); look.lerp(v, Math.min(1, dt * 9)); shot.k = 1; cine.lookAt(look); }
         else { const k = 1 - (1 - shot.intro) ** 3; cine.fov = cam.fov + 18 * (1 - k); v.set(26, 13, 44); cine.position.copy(v).lerp(cam.position, k); v.set(0, 0, -6 * (1 - k)); cine.lookAt(v); lift = cam.projectionMatrix.elements[9] * k; }
         cine.updateProjectionMatrix(); cine.projectionMatrix.elements[9] += lift; cine.projectionMatrixInverse.copy(cine.projectionMatrix).invert();
       }

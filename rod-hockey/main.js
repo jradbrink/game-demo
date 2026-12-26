@@ -1,6 +1,6 @@
 // Menus, matches, touch, keyboard and sound.
 import { createGame, LEVELS, mix } from './sim.js';
-const VERSION = '0.19.0'; // shown when paused; the same as in package.json
+const VERSION = '0.20.0'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';
@@ -76,6 +76,11 @@ function snap(q, sway) { q.t = clock; g.figs.forEach((f, i) => { const a = q.fig
 function goal(t) {
   view?.lamp(t); if (attract) return;
   score(); call(g.long === t ? 'Goalie goal!' : 'Goal!'); horn(t === 0); crowd(t === 0 ? 0.4 : 0.14, t === 0 ? 3.4 : 1.4); view.party(t); view.shake(1); release(); g.timer = 99; scored = clock; slowT = 0;
+}
+// When the goal was struck: the last time the puck was at the stick of a man of the scoring team, or a while before it went in.
+function struck() {
+  for (let i = tape.length - 1; i >= 0; i--) { const q = tape[i]; if (q.t > scored - 0.04) continue; if (g.figs.some((f, n) => f.team === g.scorer && Math.hypot(q.figs[n][0] - q.puck[0], q.figs[n][1] - q.puck[2]) < 5.2)) return Math.min(q.t, scored - 0.25); }
+  return scored - 0.8;
 }
 function endFilm() { film = null; $('film').hidden = true; $('bar').hidden = false; tape = []; view.cutTrail(); g.timer = 0; }
 function frames(t) { // the tape at time t, blended between two frames
@@ -264,7 +269,7 @@ function aiming() {
 const c = $('c'), own = (h, e) => h.team ? [innerWidth - e.clientX, innerHeight - e.clientY] : [e.clientX, e.clientY]; // as seen from that player's end
 c.addEventListener('pointerdown', e => {
   e.preventDefault(); wake(); try { c.setPointerCapture(e.pointerId); } catch {}
-  if (film && !paused && !net) endFilm(); else if (live()) { touch(e); return; } waiting.add(e.pointerId);
+  if (film && !paused && !net) { if (performance.now() - film.from > 450) endFilm(); } /* a tap from the last scramble must not skip it */ else if (live()) { touch(e); return; } waiting.add(e.pointerId);
 });
 function touch(e) { // a finger starts to steer
   const h = { team: 0 }, p = choose(h.team, e.clientX, e.clientY, h); if (!p) return;
@@ -317,7 +322,7 @@ function tick(now) {
   let shot = null, seen = null;
   if (!paused) {
     if (film) {
-      film.t += dt * (film.t > film.hit - 0.32 && film.t < film.hit + 0.1 ? 0.22 : 0.55);
+      film.t += dt * (film.t > film.hit - 0.32 && film.t < film.hit + 0.1 ? 0.24 : 0.5);
       if (film.t > film.end) endFilm(); else { seen = frames(film.t); shot = film.shot; }
     } else {
       slowT -= wall; if (net && !net.host) net.look(dt); else if (!halted()) g.step(dt); clock += dt;
@@ -325,7 +330,7 @@ function tick(now) {
       if (!attract && (g.phase === 'play' || g.phase === 'goal')) { tape.push(snap(spare.pop() || blank(), true)); while (tape[0].t < clock - 3.4) spare.push(tape.shift()); }
       else while (tape.length) spare.push(tape.pop()); // a replay must not reach back past a face-off
       if (g.phase === 'goal' && !attract && scored && clock - scored > 1.15) {
-        film = { t: Math.max(scored - 1.25, tape[0].t), hit: scored, end: scored + 0.3, shot: { replay: g.scorer ? 1 : -1, side: g.puck.x > 0 ? -1 : 1 } }; scored = 0; $('film').hidden = false; $('skip').hidden = !!net; $('bar').hidden = true; $('tip').hidden = true; view.cutTrail(); release();
+        film = { t: Math.max(struck() - 0.4, scored - 1.25, tape[0].t), from: performance.now(), hit: scored, end: scored + 0.3, shot: { replay: g.scorer ? 1 : -1 } }; film.shot.side = view.bestSide(tape.filter(q => q.t >= film.t && q.t <= film.hit + 0.05), film.shot.replay); scored = 0; $('film').hidden = false; $('skip').hidden = !!net; $('bar').hidden = true; $('tip').hidden = true; view.cutTrail(); release();
       }
     }
     if (intro < 1) intro = Math.min(1, intro + dt / 1.7);
