@@ -72,12 +72,15 @@ const wrap = a => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.
 export const LEVELS = {
   easy: { slide: 26, think: 0.62, miss: 2.6, poke: 1.7, pass: 52, shot: 138, eye: 0.5, snap: 0.15, wait: 0.12, goalie: 7, lag: 0.38, react: 0.28, dive: 20, sway: 1.8, reads: 0.12 },
   medium: { slide: 33, think: 0.52, miss: 2.3, poke: 1.25, pass: 60, shot: 150, eye: 0.7, snap: 0.4, wait: 0.2, goalie: 9, lag: 0.24, react: 0.16, dive: 43, sway: 1.4, reads: 0.25 },
-  hard: { slide: 46, think: 0.42, miss: 2, poke: 0.8, pass: 68, shot: 172, eye: 0.9, snap: 0.7, wait: 0.28, goalie: 14, lag: 0.15, react: 0.125, dive: 54, sway: 0.95, reads: 0.4 },
+  hard: { slide: 55, think: 0.28, miss: 1.55, poke: 0.45, pass: 68, shot: 184, eye: 0.9, snap: 0.7, wait: 0.28, goalie: 16, lag: 0.12, react: 0.113, dive: 63, sway: 0.95, reads: 0.6 },
 };
 export const mix = (a, b, k) => Object.fromEntries(Object.keys(a).map(q => [q, a[q] + (b[q] - a[q]) * k]));
+const MATE = { ...LEVELS.medium, goalie: 11.5, lag: 0.195, react: 0.1425, dive: 48.5, sway: 1.175, reads: 0.325 }; // your own goalie against hard: a bit better than medium's, however good theirs gets
 // Winning the puck, in seconds with the stick on it. win: the computer needs this long. grip: the computer keeps it this long against you.
 // win is never under 0.55: a thumb needs about 0.35 to notice the warning and flick.
-Object.assign(LEVELS.easy, { rim: 0.25, win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { rim: 0.45, win: 0.62, grip: 0.5, jab: 0.7 }); Object.assign(LEVELS.hard, { rim: 0.6, win: 0.57, grip: 0.5, jab: 0.64 });
+// quick: how much longer a shot first time takes him to see. cut: how far off a person's pass a man standing in its way can reach.
+for (const l of Object.values(LEVELS)) Object.assign(l, { quick: 1.2, cut: 0.75 });
+Object.assign(LEVELS.easy, { rim: 0.25, win: 0.65, grip: 0.7, jab: 0.75 }); Object.assign(LEVELS.medium, { rim: 0.45, win: 0.62, grip: 0.5, jab: 0.7 }); Object.assign(LEVELS.hard, { quick: 1, cut: 1.05, rim: 0.6, win: 0.55, grip: 0.5, jab: 0.64 });
 // jab: how much of the fight you win at once when a lunge (a tap) reaches the computer's puck.
 const REACH = 7.2; const LUNGE = REACH + 1.4; // from his peg to a puck he can get his stick on
 // A tap with the puck: a quick shot at the middle, weaker than a flick. first: tapped just as a pass arrives.
@@ -388,7 +391,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   }
   // The goalie. He follows the puck a little late, drifts off his spot, needs a moment to see a shot, then throws himself at it.
   // So a pass across, a shot first time or a rebound beats him, and a long shot does not.
-  const nerve = f => { const foe = g.brains[1 - f.team]; return g.brains[f.team] || (foe && foe.goalie > LEVELS.medium.goalie ? mix(LEVELS.medium, foe, 0.5) : LEVELS.medium); }; // a person's goalie looks after himself, a bit better against better teams
+  const nerve = f => { const foe = g.brains[1 - f.team]; return g.brains[f.team] || (foe && foe.goalie > LEVELS.medium.goalie ? mix(LEVELS.medium, MATE, clamp((foe.goalie - LEVELS.medium.goalie) / (LEVELS.hard.goalie - LEVELS.medium.goalie), 0, 1)) : LEVELS.medium); }; // a person's goalie looks after himself, a bit better against better teams
   const cover = (f, speed) => 3.07 + (f.spread || 0) * 0.85 - clamp((speed - 110) / 110, 0, 1) * 0.45; // half the width he covers: more when set, less against a hard shot
   const spot = (f, x, z) => { const d = (z + f.up * GOAL_Z) * f.up; return (d < 3 ? Math.sign(x) * 3.4 : clamp(x * 2.4 / d, -2.7, 2.7)); };
   function goalie(f, b, dt) {
@@ -404,7 +407,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
     if (hot) {
       if (!ai.saw) ai.err = (rand() + rand() - 1) * b.sway * (near ? 0.8 : 0.35);
       ai.saw = (ai.saw || 0) + dt;
-      if (ai.saw > b.react * (g.shot?.quick ? 1.2 : 1) + (g.shot?.blind ? LONG.late : 0)) { x = P.x + P.vx * t + ai.err; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
+      if (ai.saw > b.react * (g.shot?.quick ? b.quick : 1) + (g.shot?.blind ? LONG.late : 0)) { x = P.x + P.vx * t + ai.err; v = b.dive * (ai.down ? 0.5 : 1); gain = 60; } else gain = 0; // caught flat for a moment
     } else ai.saw = 0;
     // Set and square he makes himself big. Sliding across, or getting up from a save, he can't.
     const big = !ai.down && Math.abs(f.vsWas || 0) < 5 && Math.hypot(P.x, P.z - gz) < 60 ? 1 : 0; f.spread = clamp((f.spread || 0) + clamp(big - (f.spread || 0), -dt * 9, dt * 1.8), 0, 1);
@@ -494,7 +497,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
       if (f.cool > 0) continue;
       const d = Math.hypot(P.x - f.x, P.z - f.z); let r = 0;
 if (g.pass) r = f === g.pass.to ? 6 : f.team === g.pass.to.team ? 0 : f.tired > 0 || !(g.pass.lane.has(f) || f.hand > 0 || f.lunge > 0) ? 0 // only by a man who stood in the way when it left, or was slid there by hand
-        : (f.goalie ? 3.2 : f.lunge > 0 ? 4.4 : 2.6) * (g.brains[g.pass.to.team] ? 1 : 0.75); // a person's passes get a little help
+        : (f.goalie ? 3.2 : f.lunge > 0 ? 4.4 : 2.6) * (g.brains[g.pass.to.team] ? 1 : g.brains[f.team]?.cut ?? 0.75); // a person's passes get a little help
       else if (g.shot && f.team === g.shot.team) r = 0;
       else if (f.goalie) r = sp < 75 ? 4 : 0;
       else r = f.lunge > 0 ? (sp < 125 ? 6 : 0) : sp < 95 ? 4.9 : 0;

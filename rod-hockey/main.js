@@ -86,7 +86,9 @@ function frames(t) { // the tape at time t, blended between two frames
 const ROUNDS = ['Quarter-final', 'Semi-final', 'Final'];
 let cup = null; try { cup = JSON.parse(store.get('rod-cup', 'null')); if (!(cup?.foes?.length === 3 && cup.round >= 0 && cup.round < 3)) cup = null; } catch { cup = null; }
 const saveCup = () => store.set('rod-cup', JSON.stringify(cup));
-const strength = n => [LEVELS.easy, mix(LEVELS.easy, LEVELS.medium, 0.6), mix(LEVELS.medium, LEVELS.hard, 0.25)][n];
+// The cup gets harder towards the final, and starts from the strength you chose. l: 0 easy, 1 medium, 2 hard, or in between.
+const ROAD = { easy: [0, 0.6, 1.15], medium: [1, 1.25, 1.5], hard: [1.6, 1.8, 2] }, between = l => l < 1 ? mix(LEVELS.easy, LEVELS.medium, l) : mix(LEVELS.medium, LEVELS.hard, l - 1);
+const strength = n => between(ROAD[level][n]);
 const drawFoes = n => TEAMS.filter(t => t !== mine).map(t => [Math.random(), t.id]).sort((a, b) => a[0] - b[0]).slice(0, n).map(q => q[1]);
 
 function startAttract() { attract = true; g.brains = [LEVELS.medium, LEVELS.medium]; g.start(); }
