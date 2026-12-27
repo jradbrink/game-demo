@@ -4,7 +4,9 @@ export const RANK = { easy: 1, medium: 2, hard: 3 }, METAL = ['', 'bronze', 'sil
 const IDS = ['swe', 'fin', 'can', 'cze', 'usa', 'sui', 'ger', 'nor']; // the order in the code below: add to the end, never reorder
 export function clean(p) { const out = {}; for (const id of IDS) { const n = p && Object.hasOwn(p, id) ? p[id] : 0; if (n === 1 || n === 2 || n === 3) out[id] = n; } return out; }
 export const rivals = me => TEAMS.filter(t => t.id !== me);
-export const beaten = (p, me, level) => rivals(me).filter(t => (p[t.id] || 0) >= RANK[level]).length;
+// Any seven of the eight will do, so the count never changes with the team you happen to play as.
+export const beaten = (p, level) => Math.min(7, TEAMS.filter(t => (p[t.id] || 0) >= RANK[level]).length);
+export const rack = p => Array.from({ length: 7 }, (_, i) => Object.values(p).sort((a, b) => b - a)[i] || 0); // your seven best, for the shelf in the menu
 export const left = (p, me, level) => rivals(me).filter(t => (p[t.id] || 0) < RANK[level]);
 export function win(p, id, level) { const fresh = (p[id] || 0) < RANK[level]; return { fresh, pucks: fresh ? { ...p, [id]: RANK[level] } : p }; }
 // The pucks as a few digits in the address, so that they come along when the game is saved to the home screen. No names, nothing about you.

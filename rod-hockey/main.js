@@ -1,11 +1,11 @@
 // Menus, matches, touch, keyboard and sound.
 import { createGame, LEVELS, mix, styled } from './sim.js';
-const VERSION = '0.26.0'; // shown when paused; the same as in package.json
+const VERSION = '0.26.1'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';
 import { TEAMS, SAYS, team, kits, dark } from './teams.js';
-import { METAL, RANK, beaten, clean, left, merge, pack, rivals, unpack, win } from './pucks.js';
+import { METAL, RANK, beaten, clean, left, merge, pack, rack, rivals, unpack, win } from './pucks.js';
 const $ = id => document.getElementById(id);
 let view;
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
@@ -103,9 +103,9 @@ const drawFoes = n => rivals(mine.id).map(t => [Math.random() + (pucks[t.id] >= 
 // ---------- seven teams to beat ----------
 let pucks = {}; try { pucks = clean(JSON.parse(store.get('rod-pucks', '{}'))); } catch {}
 { const brought = unpack(location.hash.slice(1)); if (brought) { pucks = merge(pucks, brought); store.set('rod-pucks', JSON.stringify(pucks)); try { history.replaceState(null, '', location.pathname + location.search); } catch {} } }
-const LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, tally = () => `${LEVEL[level]}: ${beaten(pucks, mine.id, level)} of 7 beaten`, says = t => SAYS[t.style];
+const LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, tally = () => `${LEVEL[level]}: ${beaten(pucks, level)} of 7 beaten`, says = t => SAYS[t.style];
 let pick = null, picking = false, redraw = null, fought = 'easy'; // fought: the easiest strength used in this match, so that a puck is never worth more than it was
-function award() { const w = win(pucks, foe.id, fought); if (w.fresh) { pucks = w.pucks; store.set('rod-pucks', JSON.stringify(pucks)); showTeam(); setTimeout(() => { knock(300, 0.07, 0.4); tone(784, 0.16, 0.1, 0.05, 'triangle'); tone(1175, 0.3, 0.1, 0.16, 'triangle'); }, 420); } const n = beaten(pucks, mine.id, fought); return { fresh: w.fresh, n, all: w.fresh && n === 7, text: `You beat ${foe.name} on ${LEVEL[fought]}! ${n} of 7` }; }
+function award() { const had = beaten(pucks, fought), w = win(pucks, foe.id, fought); if (w.fresh) { pucks = w.pucks; store.set('rod-pucks', JSON.stringify(pucks)); showTeam(); setTimeout(() => { knock(300, 0.07, 0.4); tone(784, 0.16, 0.1, 0.05, 'triangle'); tone(1175, 0.3, 0.1, 0.16, 'triangle'); }, 420); } const n = beaten(pucks, fought); return { fresh: w.fresh, n, all: had < 7 && n === 7, text: `You beat ${foe.name} on ${LEVEL[fought]}! ${n} of 7` }; }
 function opponent() { // which of the seven?
   if (!pick || pick === mine) pick = left(pucks, mine.id, level)[0] || rivals(mine.id)[0]; picking = true;
   screen({ head: 'Pick an opponent', sub: `${pick.name}: ${says(pick)[0].toLowerCase()}${says(pick).slice(1)}`, teams: true, level: true, next: [`Play ${pick.name}`, () => play('single')], cancel: ['Main menu', home] }); showTeam(); redraw = () => { $('sub').textContent = `${pick.name}: ${says(pick)[0].toLowerCase()}${says(pick).slice(1)}`; };
@@ -136,8 +136,8 @@ function play(m) {
 
 // ---------- screens ----------
 let onNext = null, onCancel = null;
-function screen({ head, sub = '', teams, road, stats, how, level: lv, next, cancel, more, trophy, people, prize, keep }) {
-  redraw = null; $('prize').hidden = !prize; if (prize) $('prize').innerHTML = shirt(prize) + `<i class="${METAL[pucks[prize.id] || 0]}"></i>`; $('keep').hidden = !keep; $('cup').setAttribute('class', trophy === 'small' ? 'small' : '');
+function screen({ head, sub = '', teams, road, stats, how, level: lv, next, cancel, more, trophy, people, prize, keep, shelf }) {
+  redraw = null; $('prize').hidden = !prize; if (prize) $('prize').innerHTML = shirt(prize) + `<i class="${METAL[pucks[prize.id] || 0]}"></i>`; $('keep').hidden = !keep; $('shelf').hidden = !shelf; if (shelf) $('shelf').innerHTML = rack(pucks).map(n => `<i class="${METAL[n]}"></i>`).join(''); $('cup').setAttribute('class', trophy === 'small' ? 'small' : '');
   $('head').textContent = head; $('sub').textContent = sub; $('sub').hidden = !sub; $('teams').hidden = !teams; $('road').hidden = !road; $('stats').hidden = !stats; $('how').hidden = !how; $('level').hidden = !lv; $('cup').toggleAttribute('hidden', !trophy); $('more').hidden = !more; $('people').hidden = !people;
   $('next').hidden = !next; if (next) [$('next').textContent, onNext] = next; $('cancel').hidden = !cancel; if (cancel) [$('cancel').textContent, onCancel] = cancel;
   if (road) $('road').replaceChildren(...ROUNDS.map((r, i) => { const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span'); a.textContent = r; b.textContent = i < cup.round ? `Beat ${team(cup.foes[i]).name}` : i === cup.round ? team(cup.foes[i]).name : 'To be decided'; li.className = i === cup.round ? 'now' : i > cup.round ? 'later' : ''; li.append(a, b); return li; }));
@@ -148,8 +148,8 @@ function screen({ head, sub = '', teams, road, stats, how, level: lv, next, canc
 const won = () => +store.get('rod-cups', '0') || 0;
 function home() {
   goOffline(); if (!attract) { foe = team('fin'); if (foe === mine) foe = team('swe'); startAttract(); } paused = false; film = null; picking = false; $('film').hidden = true; $('bar').hidden = true; dress();
-  const go = cup && cup.team === mine.id, sub = () => go ? `${ROUNDS[cup.round]} next, against ${team(cup.foes[cup.round]).name}. ${tally()}` : `Choose your team. ${tally()}`;
-  screen({ head: 'Rod hockey', sub: sub(), teams: true, level: true, more: true, trophy: beaten(pucks, mine.id, 'hard') === 7 && 'small', keep: Object.keys(pucks).length > 0 && web && !apart(), next: [go ? 'Continue the cup' : 'Play the cup', () => go ? bracket() : newCup()] }); showTeam(); redraw = () => { $('sub').textContent = sub(); };
+  const go = cup && cup.team === mine.id, sub = () => go ? `${ROUNDS[cup.round]} next, against ${team(cup.foes[cup.round]).name}` : `${tally()}. Choose your team`;
+  screen({ head: 'Rod hockey', sub: sub(), shelf: Object.keys(pucks).length > 0, teams: true, level: true, more: true, trophy: beaten(pucks, 'hard') === 7 && 'small', keep: Object.keys(pucks).length > 0 && web && !apart(), next: [go ? 'Continue the cup' : 'Play the cup', () => go ? bracket() : newCup()] }); showTeam(); redraw = () => { $('sub').textContent = sub(); };
 }
 function newCup() { cup = { team: mine.id, round: 0, foes: drawFoes(3) }; saveCup(); bracket(); }
 const bracket = () => screen({ head: `${team(cup.team).name} in the cup`, sub: `${team(cup.foes[cup.round]).name}: ${says(team(cup.foes[cup.round]))[0].toLowerCase()}${says(team(cup.foes[cup.round])).slice(1)}`, road: true, next: [`Play ${team(cup.foes[cup.round]).name}`, () => play('cup')], cancel: ['Main menu', home] });
@@ -177,7 +177,7 @@ $('level').onclick = e => { const l = e.target.dataset.l; if (l) setLevel(l); };
 function shirt(t) { return `<svg viewBox="0 0 42 36" aria-hidden="true"><path d="M13 2 2 9l4 10 5-3v18h20V16l5 3 4-10-11-7q-8 5-16 0z" fill="${t.shirt}" stroke="#0004"/><path d="M11 24h20v5H11z" fill="${t.trim}"/><path d="m3.4 12.5 1.7 4.3 4.7-2.7-1.7-4.2zM38.6 12.5l-1.7 4.3-4.7-2.7 1.7-4.2z" fill="${t.trim}"/></svg>`; }
 $('teams').innerHTML = TEAMS.map(t => `<button data-t="${t.id}">${shirt(t)}<i></i>${t.name}</button>`).join('');
 // The same shirts choose your team and your opponent. Your own can't be your opponent.
-function showTeam() { for (const b of $('teams').children) { const id = b.dataset.t, n = pucks[id] || 0; b.setAttribute('aria-pressed', id === (picking ? pick : mine)?.id); b.hidden = picking && id === mine.id; b.querySelector('i').className = METAL[n]; b.setAttribute('aria-label', team(id).name + (n ? `, ${METAL[n]} puck` : '')); } }
+function showTeam() { for (const b of $('teams').children) { const id = b.dataset.t, n = picking && pucks[id] || 0; b.setAttribute('aria-pressed', id === (picking ? pick : mine)?.id); b.hidden = picking && id === mine.id; b.querySelector('i').className = METAL[n]; b.setAttribute('aria-label', team(id).name + (n ? `, ${METAL[n]} puck` : '')); } }
 $('teams').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (picking) { pick = team(b.dataset.t); if (pick === mine) pick = null; opponent(); return; } mine = team(b.dataset.t); pick = null; store.set('rod-team', mine.id); if (foe === mine) foe = team(mine.id === 'fin' ? 'swe' : 'fin'); showTeam(); if (invited) { dress(); return; } home(); };
 const showSound = () => { $('sound').setAttribute('aria-pressed', sound); $('wave').setAttribute('d', sound ? 'M15 6q3 4 0 8M18 3q5 7 0 14' : 'M15 7l5 6M20 7l-5 6'); };
 $('sound').onclick = () => { sound = !sound; store.set('rod-sound', sound ? '1' : '0'); wake(); showSound(); };
