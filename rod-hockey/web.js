@@ -76,7 +76,8 @@ export async function meet({ code, host, hello, onState }) {
     if (isDirect()) broke = 0; else broke ||= Date.now();
     if (host && met && !isDirect() && (!tried || Date.now() - broke > 4000)) { if (pc?.signalingState === 'have-local-offer' && offer && Date.now() - tried < 7000) post({ k: 'offer', sdp: offer }); else if (Date.now() - tried > 9000) direct(); }
   }, 1000);
-  let hid = 0; const back = () => { if (document.hidden) hid = Date.now(); else if (Date.now() - hid > 2500) for (const l of lines) l.wake(); }; // a phone puts the line to sleep while you send the link; don't trust it afterwards document.addEventListener('visibilitychange', back);
+  let hid = 0; const back = () => { if (document.hidden) hid = Date.now(); else if (Date.now() - hid > 2500) for (const l of lines) l.wake(); }; // a phone puts the line to sleep while you send the link; don't trust it afterwards
+  document.addEventListener('visibilitychange', back);
   return {
     get direct() { return isDirect(); }, get ping() { return Math.round(ping); }, get connected() { return isDirect() || lines.some(l => l.ready); },
     async presence(p) {

@@ -33,7 +33,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #teams button[aria-pressed=true]{border-color:var(--gold);background:#1a57ad}#teams svg{display:block;margin:0 auto 2px;width:42px;height:36px}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#072c60;border-radius:10px;padding:4px;margin:4px 0 0}
 .go .seg button{background:none;border-radius:7px;font-size:19px;font-weight:600;min-height:44px}.go .seg button[aria-pressed=true]{background:var(--paper);color:var(--blue);font-weight:800}
-.go{display:grid;gap:8px}.go button{border-radius:10px;font-size:22px;font-weight:800;min-height:52px;background:#1a57ad;color:#fff}.go button.main{background:var(--gold);color:var(--blue)}
+.go{display:grid;gap:8px}.go button{border-radius:10px;font-size:22px;font-weight:800;min-height:52px;background:#1a57ad;color:#fff}.go button:disabled{opacity:.55}.go button.main{background:var(--gold);color:var(--blue)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #road{display:grid;gap:4px;margin:0 0 12px;padding:0;list-style:none}#road li{display:flex;justify-content:space-between;gap:10px;background:#072c60;border-radius:8px;padding:7px 12px}#road .now{background:var(--gold);color:var(--blue);font-weight:800}#road .later{opacity:.75}
 #stats{display:grid;gap:7px;margin:0 0 14px}#stats div{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;align-items:center;text-align:center}#stats b{font-size:22px;font-weight:800}
@@ -54,7 +54,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <div id="teams" role="group" aria-label="Your team"></div>
 <ol id="road" hidden></ol><div id="stats" hidden></div><div id="people" hidden></div>
 <ul id="how" hidden><li><b>Slide up or down</b> to skate</li><li><b>Flick</b> at a team-mate to pass, at the goal to shoot</li><li><b>Or drag sideways slowly</b> to aim, then let go</li><li><b>Tap to go for it.</b> You shoot, or lunge for the puck. More taps fight harder</li><li><b>Tap as a pass arrives</b> for a harder shot</li><li><b>Use the boards.</b> From your own end to your wing. From a wing near their goal, flick up: behind the net to your centre</li><li><b>Goalie goal:</b> with the puck at your goalie, flick hard straight up the ice</li><li class="credit">Skater adapted from “STIGA HOCKEY PLAYER” by MAVRIS (thingiverse.com/thing:6898521), CC BY-SA</li></ul>
-<div class="go"><button id="next" class="main">Play the cup</button><div class="seg" id="level" role="group" aria-label="Computer strength"><button data-l="easy">Easy</button><button data-l="medium">Medium</button><button data-l="hard">Hard</button></div><button id="cancel" hidden>Main menu</button><div class="pair" id="more"><button id="solo">Single match</button><button id="online">Play a friend</button></div></div></div>
+<div class="go"><button id="next" class="main" disabled>Loading…</button><div class="seg" id="level" role="group" aria-label="Computer strength"><button data-l="easy">Easy</button><button data-l="medium">Medium</button><button data-l="hard">Hard</button></div><button id="cancel" hidden>Main menu</button><div class="pair" id="more"><button id="solo" disabled>Single match</button><button id="online" disabled>Play a friend</button></div></div></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module" src="main.js"></script>
 </body></html>

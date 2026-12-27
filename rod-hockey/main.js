@@ -1,6 +1,6 @@
 // Menus, matches, touch, keyboard and sound.
-import { createGame, LEVELS, mix } from './sim.js';
-const VERSION = '0.22.0'; // shown when paused; the same as in package.json
+import { createGame, LEVELS, mix, styled } from './sim.js';
+const VERSION = '0.25.0'; // shown when paused; the same as in package.json
 import { createHand, newThumb } from './hands.js';
 import { createLobby, createMatch } from './net.js';
 import { meet, newCode, isCode } from './web.js';
@@ -109,7 +109,7 @@ let mode = 'single', ended = false;
 function play(m) {
   wake(); mode = m; attract = paused = false; ended = false; film = null; scored = 0; tape = []; $('film').hidden = true; release();
   if (m === 'cup') { mine = team(cup.team); foe = team(cup.foes[cup.round]); } else foe = team(m === 'online' ? friend.team : drawFoes(1)[0]);
-  dress(); g.brains = [null, m === 'online' ? null : m === 'cup' ? strength(cup.round) : LEVELS[level]]; g.pick = [null, null]; g.start(); g.timer = 1.9; g.puck.y = 60; score(); intro = 0;
+  dress(); g.brains = [null, m === 'online' ? null : styled(m === 'cup' ? strength(cup.round) : LEVELS[level], foe.style)]; g.pick = [null, null]; g.start(); g.timer = 1.9; g.puck.y = 60; score(); intro = 0;
   $('menu').hidden = true; $('bar').hidden = false; refit(); if (m === 'cup') call(ROUNDS[cup.round]); if (m === 'online') { netGame = net.latest; tip(`You play ${friend.name}. First to five`, 3500); }
   partyT = 0; coach = m === 'online' || store.get('rod-taught-4', '') ? 3 : 0; slid = lost = 0; done.clear(); thumbs = {};
 }
@@ -146,7 +146,7 @@ $('next').onclick = () => onNext?.(); $('cancel').onclick = () => onCancel?.(); 
 const resume = () => { wake(); paused = false; if (net) net.paused = false; $('menu').hidden = true; refit(); };
 const pause = () => { if (!attract && !paused && g.phase !== 'over') { paused = true; if (net) { net.paused = true; net.tick(1); } if (hiss) hiss.gain.value = 0; screen({ head: 'Paused', sub: [`Version ${VERSION}`, howsLine()].filter(Boolean).join('. '), how: true, level: mode === 'single', next: ['Keep playing', resume], cancel: ['Leave the match', home] }); } };
 $('pause').onclick = pause; document.addEventListener('visibilitychange', () => document.hidden && pause());
-const setLevel = l => { level = l; store.set('rod-level', l); for (const b of $('level').children) b.setAttribute('aria-pressed', b.dataset.l === l); if (!attract && mode === 'single') g.brains[1] = LEVELS[l]; };
+const setLevel = l => { level = l; store.set('rod-level', l); for (const b of $('level').children) b.setAttribute('aria-pressed', b.dataset.l === l); if (!attract && mode === 'single') g.brains[1] = styled(LEVELS[l], foe.style); };
 $('level').onclick = e => { const l = e.target.dataset.l; if (l) setLevel(l); };
 $('teams').innerHTML = TEAMS.map(t => `<button data-t="${t.id}"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M13 2 2 9l4 10 5-3v18h20V16l5 3 4-10-11-7q-8 5-16 0z" fill="${t.shirt}" stroke="#0004"/><path d="M11 24h20v5H11z" fill="${t.trim}"/><path d="m3.4 12.5 1.7 4.3 4.7-2.700-1.7-4.2zM38.6 12.5l-1.7 4.3-4.7-2.700 1.7-4.2z" fill="${t.trim}"/></svg>${t.name}</button>`).join('');
 const showTeam = () => { for (const b of $('teams').children) b.setAttribute('aria-pressed', b.dataset.t === mine.id); };
@@ -344,6 +344,6 @@ function tick(now) {
 setLevel(level); showTeam(); showSound(); $('bar').hidden = true;
 try {
   const [{ createView }] = await Promise.all([import('./view.js'), document.fonts?.load('800 40px "Barlow Condensed"').catch(() => {})]);
-  view = createView(c, g); startAttract(); home(); if (invited) beInvited(); addEventListener('hashchange', () => { const c = location.hash.slice(1); if (web && isCode(c)) { invited = c; home(); beInvited(); } }); new ResizeObserver(refit).observe(document.body); requestAnimationFrame(tick);
+  view = createView(c, g); for (const b of document.querySelectorAll('.go button')) b.disabled = false; startAttract(); home(); if (invited) beInvited(); addEventListener('hashchange', () => { const c = location.hash.slice(1); if (web && isCode(c)) { invited = c; home(); beInvited(); } }); new ResizeObserver(refit).observe(document.body); requestAnimationFrame(tick);
 } catch (e) { console.error(e); $('head').textContent = 'The board could not load'; $('sub').textContent = 'This needs 3D graphics (WebGL) and a connection. Try reloading the page.'; for (const b of document.querySelectorAll('.go button')) b.disabled = true; }
 self.__rod = { g, view, happened, get act() { return act; }, get film() { return film; }, get coach() { return coach; }, get net() { return net; } };

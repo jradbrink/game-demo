@@ -75,6 +75,21 @@ export const LEVELS = {
   hard: { slide: 44, think: 0.45, miss: 1.3, poke: 0.9, pass: 68, shot: 184, eye: 1, snap: 0.6, wait: 0.1, goalie: 16, lag: 0.12, react: 0.113, dive: 68, sway: 0.95, reads: 0.7 },
 };
 export const mix = (a, b, k) => Object.fromEntries(Object.keys(a).map(q => [q, a[q] + (b[q] - a[q]) * k]));
+// How a team plays, on top of any strength. plans: the attacks they use. times: multiplies a number of the strength, set: replaces it.
+// trigger: shoots at once from this far out. from: who may shoot. like: who gets the pass. sit: waits in his own end, this far up. swarm: everyone near the puck goes for it.
+// attack, defend: where the men stand (see ATTACK below). Each has something to fear and something to use against them, and they are about as hard to beat.
+export const STYLES = {
+  passers: { plans: ['cross', 'cross', 'wide'], times: { think: 0.6, wait: 2, react: 1.2, dive: 0.8, lag: 1.2, miss: 1.2 }, set: { build: 4, snap: 0.9 } },
+  shooters: { plans: ['direct'], times: { think: 0.6, shot: 1.05, miss: 1.7, react: 1.05, dive: 0.95 }, set: { build: 0, snap: 0.3, trigger: 44 } },
+  wall: { plans: ['cross', 'drive', 'wide'], times: { goalie: 1.1, lag: 0.92, react: 0.95, dive: 1.04, sway: 0.8, reads: 1.1, think: 0.85, miss: 1.35, slide: 1.1 }, set: { sit: 2 }, attack: [0.5, 0.2, 0.18, 0.86, 0.4, 0.62], defend: [0.5, 0.05, 0.05, 0.04, 0.04, 0.04] },
+  wings: { plans: ['wide'], times: { miss: 1.3, think: 0.9, slide: 1.05, react: 1.08, dive: 0.92 }, set: { rim: 1, snap: 0.9, from: [0, 0, 0, 0.1, 1, 1], like: [0, -0.1, -0.1, -0.5, 0.6, 0.6] }, attack: [0.5, 0.5, 0.45, 0.42, 0.62, 0.74], defend: [0.5, 0.22, 0.22, 0.2, 0.3, 0.32] },
+  crashers: { plans: ['drive'], times: { poke: 0.35, slide: 1.2, miss: 1.5, react: 1.28, dive: 0.72, lag: 1.4 }, set: { win: 0.55, swarm: 1, from: [0, 0.1, 0.1, 1, 0.5, 0.5], like: [0, 0, 0, 0.5, 0, 0] }, attack: [0.5, 0.9, 0.85, 0.95, 0.62, 0.68], defend: [0.5, 0.42, 0.4, 0.55, 0.34, 0.34] },
+  bombers: { plans: ['point'], times: { shot: 1.08, miss: 1.12, react: 1.05, dive: 0.95 }, set: { build: 1, bomb: 0.9, from: [0, 1, 1, 0.35, 0.15, 0.15], like: [0, 0.8, 0.8, 0, -0.1, -0.1] }, attack: [0.5, 0.98, 0.95, 0.9, 0.5, 0.56] },
+};
+export function styled(level, name) {
+  const y = STYLES[name]; if (!y) return level;
+  const b = { ...level, ...y.set, plans: y.plans, attack: y.attack, defend: y.defend, mate: level.goalie }; for (const k in y.times) b[k] = level[k] * y.times[k]; return b;
+}
 const MATE = { ...LEVELS.medium, goalie: 12.4, lag: 0.173, react: 0.131, dive: 53, sway: 1.06, reads: 0.41 }; // your own goalie against hard: a bit better than medium's, however good theirs gets
 // Winning the puck, in seconds with the stick on it. win: the computer needs this long. grip: the computer keeps it this long against you.
 // win is never under 0.55: a thumb needs about 0.35 to notice the warning and flick.
@@ -343,7 +358,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   function support(f, v) { // men without the puck drift to a useful spot
     const own = g.owner || g.pass?.to, k = !own ? 0.35 : own.team === f.team ? 1 : 0;
     const rush = !g.brains[f.team] && f.i > 3 && k === 1 && own.i > 0; if (rush) v = WINGS.speed; // your wings go with the attack at once, so there is somebody to pass to
-    const depth = clamp((P.z * f.up + (rush ? WINGS.early : 30)) / 45, 0, 1) * k, len = f.path.len, base = (DEFEND[f.i] + (ATTACK[f.i] - DEFEND[f.i]) * depth) * len;
+    const depth = clamp((P.z * f.up + (rush ? WINGS.early : 30)) / 45, 0, 1) * k, len = f.path.len, at = g.brains[f.team]?.attack || ATTACK, df = g.brains[f.team]?.defend || DEFEND, base = (df[f.i] + (at[f.i] - df[f.i]) * depth) * len;
     if (k < 1) f.open = null;
     else if (!f.open || g.clock > f.open.next) { // look for a place nearby where a pass can reach him
       const [ox, oz] = [own.x, own.z]; let best = 1e9, s = base;
@@ -400,23 +415,25 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
       return;
     }
     // Every attack has a plan, so they don't all look the same.
-    if (g.plan[f.team] === '') g.plan[f.team] = PLANS[Math.floor(rand() * PLANS.length)];
+    if (g.plan[f.team] === '') { const all = b.plans || PLANS; g.plan[f.team] = all[Math.floor(rand() * all.length)]; }
     const plan = g.plan[f.team], d = (f.up * GOAL_Z - f.z) * f.up, tired = ai.hold > 2.2;
     // The centre has the best spot, so he looks for the wings first; from the side a man shoots when he can.
     // build: how many passes he likes to see before a shot, unless the goal is wide open or the attack is getting old.
-    const now = f.goalie || d > 48 ? 0 : look(f, b.shot).p * (g.moves < b.build && g.clock - g.got < 1.6 * b.build ? 0.3 : 1), need = b.wait * (plan === 'direct' ? 0.6 : f.i === 3 ? 1.7 : 1) * (plan === 'wide' && f.i > 3 || plan === 'point' && f.i < 3 ? 0.15 : Math.abs(f.x) > 12 ? 0.5 : 1) * (tired ? 0.4 : 1) * (0.6 + rand() * 0.8);
+    const now = f.goalie || d > 48 ? 0 : look(f, b.shot).p * (g.moves < b.build && g.clock - g.got < 1.6 * b.build ? 0.3 : 1) * (b.from && ai.hold < 3 ? b.from[f.i] : 1), need = b.wait * (plan === 'direct' ? 0.6 : f.i === 3 ? 1.7 : 1) * (plan === 'wide' && f.i > 3 || plan === 'point' && f.i < 3 ? 0.15 : Math.abs(f.x) > 12 ? 0.5 : 1) * (tired ? 0.4 : 1) * (0.6 + rand() * 0.8);
     let mate = null, best = -9, there = 0;
     for (const q of mates(f)) if (!q.goalie) {
       const l = Math.hypot(q.x - f.x, q.z - f.z); if (l < 7 || net(f.x, f.z, q.x, q.z)) continue;
       const up = (q.z - f.z) * f.up, p = look(q, b.shot, late(f, q, b.pass + l * 0.6)).p; // a pass across moves the goalie
       const v = p * 0.8 + up / 70 - inWay(f, q.x, q.z, 2.8) * 0.45 - l / 160 + rand() * 0.3
-        + (plan === 'cross' && f.x * q.x < 0 && Math.abs(up) < 20 ? 0.35 : 0) + (plan !== 'direct' && f.i === 3 && q.i > 3 && up > -14 ? 0.2 : 0) + (plan === 'wide' ? (q.i > 3 ? 0.35 : f.i > 3 && q.i === 3 ? -0.3 : 0) : 0) + (plan === 'point' && d < 26 && up < -8 ? 0.45 : 0);
+        + (plan === 'cross' && f.x * q.x < 0 && Math.abs(up) < 20 ? 0.35 : 0) + (plan !== 'direct' && f.i === 3 && q.i > 3 && up > -14 ? 0.2 : 0) + (plan === 'wide' ? (q.i > 3 ? 0.35 : f.i > 3 && q.i === 3 ? -0.3 : 0) : 0) + (plan === 'point' && d < 26 && up < -8 ? 0.45 : 0) + (b.like ? b.like[q.i] * (f.z * f.up > -8 ? 1 : 0.4) : 0);
       if (v > best) { best = v; mate = q; there = p; }
     }
     if (f.i < 3 && f.z * -f.up > 10 && ((g.winning?.k || 0) > 0.25 || tired && best < 0.35) && rand() < b.rim) { // hurried in his own end: round the boards with it, on the side with fewer of them
       const ways = [-1, 1].map(q => rim(f, q)).filter(Boolean), risk = w => figs.filter(o => o.team !== f.team && !o.goalie && w.way.some(([x, z]) => Math.hypot(x - o.x, z - o.z) < 4)).length + rand() * 0.5;
       if (ways.length) { g.rimTo(f, ways.reduce((a, q) => risk(q) < risk(a) ? q : a)); return; }
     }
+    if (b.trigger && !f.goalie && d < b.trigger && mouth(f) && rand() < 0.85) { strike(f, b); return; }
+    if (b.bomb && !f.goalie && f.i < 3 && d < 46 && rand() < b.bomb) { strike(f, b); return; } // a long one from the defender, with a crowd in front
     if (now > need && (now > there * 0.8 || tired || rand() < 0.3)) { strike(f, b); return; }
     if (mate && (tired || f.goalie || best > (plan === 'drive' && d > 14 ? 0.6 : 0.35) + rand() * 0.25)) { pass(f, mate, b, (there > 0.2 || plan === 'wide' && mate.i > 3) && rand() < b.snap); return; }
     ai.s = clamp(f.s + (d < 11 || rand() < 0.2 ? -6 : (plan === 'drive' ? 10 : 6) + rand() * 10), 0, f.path.len); ai.t = 0.2 + rand() * 0.35;
@@ -431,7 +448,7 @@ export function createGame({ rand = Math.random, onEvent = () => {} } = {}) {
   }
   // The goalie. He follows the puck a little late, drifts off his spot, needs a moment to see a shot, then throws himself at it.
   // So a pass across, a shot first time or a rebound beats him, and a long shot does not.
-  const nerve = f => { const foe = g.brains[1 - f.team]; return g.brains[f.team] || (foe && foe.goalie > LEVELS.medium.goalie ? mix(LEVELS.medium, MATE, clamp((foe.goalie - LEVELS.medium.goalie) / (LEVELS.hard.goalie - LEVELS.medium.goalie), 0, 1)) : LEVELS.medium); }; // a person's goalie looks after himself, a bit better against better teams
+  const nerve = f => { const foe = g.brains[1 - f.team]; return g.brains[f.team] || (foe && (foe.mate ?? foe.goalie) > LEVELS.medium.goalie ? mix(LEVELS.medium, MATE, clamp(((foe.mate ?? foe.goalie) - LEVELS.medium.goalie) / (LEVELS.hard.goalie - LEVELS.medium.goalie), 0, 1)) : LEVELS.medium); }; // a person's goalie looks after himself, a bit better against better teams
   const cover = (f, speed) => 3.07 + (f.spread || 0) * 0.85 - clamp((speed - 110) / 110, 0, 1) * 0.45; // half the width he covers: more when set, less against a hard shot
   const spot = (f, x, z) => { const d = (z + f.up * GOAL_Z) * f.up; return (d < 3 ? Math.sign(x) * 3.4 : clamp(x * 2.4 / d, -2.7, 2.7)); };
   function goalie(f, b, dt) {
@@ -658,7 +675,7 @@ if (g.pass) r = f === g.pass.to ? 6 : f.team === g.pass.to.team ? 0 : f.tired > 
         if (g.owner === f) { if (b) withPuck(f, b, dt); }
         else if (f.goalie) { if (!hand) goalie(f, nerve(f), dt); }
         else if (g.pass?.to === f) { f.press = false; goMeet(f); }
-        else if (f === man) { if (b) chase(f, b, dt); else { f.press = true; if (f.hand <= 0) track(f); } } // your man reaches for the puck, and follows it when your thumb rests
+        else if (f === man || b?.swarm && g.owner && g.owner.team !== t && f.path.near(P.x, P.z).dist < 8.5) { if (b && b.sit !== undefined && P.z * f.up > b.sit && g.owner?.team !== t) { f.press = false; support(f, b.slide * 0.6); } else if (b) chase(f, b, dt); else { f.press = true; if (f.hand <= 0) track(f); } } // your man reaches for the puck, and follows it when your thumb rests
         else { f.press = hand; if (!hand) support(f, b ? b.slide * 0.45 : 26); }
         stance(f);
       }
