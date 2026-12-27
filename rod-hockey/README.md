@@ -5,7 +5,8 @@ A table hockey game in three.js, made for an iPhone held upright. No build step.
 - `hands.js`: what a thumb's slides, flicks, aims and taps mean
 - `sim.js`: rules, physics and the computer player (no drawing)
 - `view.js`: board, rods, players, light and camera
-- `teams.js`: team colours
+- `teams.js`: team colours, and how each team plays
+- `pucks.js`: which teams you have beaten, and at what strength
 - `net.js`: online play. One phone runs the match, the other shows it and sends back its strokes
 - `main.js`: menus, cup, replays, touch, keyboard and sound
 
