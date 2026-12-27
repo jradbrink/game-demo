@@ -1,7 +1,6 @@
 // Everything you see: board, rods, moulded players, light and camera.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SIZE, W, L, CORNER, GOAL_Z, GOAL_HALF, GOAL_DEPTH, PUCK_R } from './sim.js';
 import { dark } from './teams.js';
 import { SKATER, GOALIE, PAINTS } from './figures.js';
@@ -87,23 +86,6 @@ function iceTexture(figs) {
   }));
 }
 
-function woodTexture() {
-  const t = texture(canvas(1024, 1024, (c, w, h) => {
-    const n = 5, pw = w / n;
-    for (let i = 0; i < n; i++) {
-      const hue = 24 + Math.random() * 5, li = 31 + Math.random() * 7;
-      c.fillStyle = `hsl(${hue} 48% ${li}%)`; c.fillRect(i * pw, 0, pw, h);
-      for (let j = 0; j < 90; j++) {
-        c.strokeStyle = `hsla(${hue - 4} 55% ${li - 12}% / ${0.05 + Math.random() * 0.16})`; c.lineWidth = 0.6 + Math.random() * 2;
-        const x = i * pw + Math.random() * pw; c.beginPath(); c.moveTo(x, 0);
-        c.bezierCurveTo(x + Math.random() * 14 - 7, h / 3, x + Math.random() * 14 - 7, h * 2 / 3, x, h); c.stroke();
-      }
-      c.fillStyle = 'rgba(20,8,2,.55)'; c.fillRect(i * pw, 0, 3, h);
-    }
-  }));
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); const n = normals(t.image, 2.2); n.repeat.set(4, 4); return { map: t, normalMap: n };
-}
-
 // ---------- the painted players, sculpted in sculpt/sculpt.py ----------
 const raw = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer, attr = (A, b, n, norm) => new THREE.BufferAttribute(new A(raw(b)), n, norm);
 function solid(d) { // positions and normals are the same for every man, only the paint differs
@@ -125,13 +107,62 @@ const marksTexture = (n, T) => texture(canvas(256, 256, c => {
   font(44); c.fillText(T.name.toUpperCase(), 128, 30, 200); font(232); c.fillText(n, 128, 152, 226);
 }));
 
+// The light: an ice arena at night. A dark hall, two long rows of lamps under the roof, the big screen in the middle, dim stands with
+// a lit strip of boards, and white ice below. It is never seen itself, only mirrored in whatever shines. Lamps are far brighter than white.
+function arena() {
+  const s = new THREE.Scene(), box = (w, h, d, x, y, z, r, g = r, b = r, back = false) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(r, g, b), side: back ? THREE.BackSide : THREE.FrontSide })); m.position.set(x, y, z); s.add(m); return m; };
+  box(76, 30, 110, 0, 9, 0, 0.1, 0.115, 0.14, true); // the hall
+  box(70, 0.5, 100, 0, -5.5, 0, 0.75, 0.8, 0.86); // ice
+  for (const x of [-1, 1]) {
+    for (let i = 0; i < 13; i++) box(6.4, 0.3, 1.5, x * 11.5, 21, -48 + i * 8, 40, 42, 46); // the rows of lamps
+    for (let i = 0; i < 6; i++) box(0.9, 0.9, 100, x * (4 + i * 6.4), 22.8, 0, 0.2, 0.22, 0.25); // roof beams
+    box(0.5, 1.3, 96, x * 36, 4, 0, 2.2, 2.4, 2.8); box(0.5, 9, 100, x * 37, 10, 0, 0.16, 0.17, 0.22); // the lit boards along the stands, and the stands
+  }
+  for (const z of [-1, 1]) { box(60, 1.3, 0.5, 0, 4, z * 53, 2.2, 2.4, 2.8); }
+  box(9, 5, 9, 0, 17, 0, 2.6, 3.1, 3.9); box(9.4, 1, 9.4, 0, 14.2, 0, 0.05); // the big screen
+  return s;
+}
+
+// Round the game: a dark floor, stands rising into the dark, and a dim crowd. All of it unlit and without shadows, so that the ice is what you see.
+function stands(scene) {
+  const ROWS = 17, DEPTH = 4.1, RISE = 2.5, FOOT = -13, first = 13, basic = o => new THREE.MeshBasicMaterial(o), pos = [], col = [], ix = [], tint = new THREE.Color();
+  // How far out along the ends the stands begin is more than along the sides: the rods need the room.
+  const oval = grow => { const p = [], r = CORNER + grow, cx = W / 2 - CORNER, cz = L / 2 - CORNER + 13; for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= 8; i++) { const a = (a0 + i / 8) * Math.PI / 2; p.push([sx * cx + r * Math.cos(a), sz * cz + r * Math.sin(a)]); } return p; };
+  const loop = (grow, y, shade) => { const at = pos.length / 3; for (const [x, z] of oval(grow)) { pos.push(x, y, z); col.push(0.36 * shade, 0.44 * shade, 0.62 * shade); } return at; };
+  const sew = (a, b) => { for (let i = 0; i < 36; i++) { const j = (i + 1) % 36; ix.push(a + i, b + i, a + j, a + j, b + i, b + j); } };
+  const glow = k => 0.075 * (1 - k / (ROWS + 1)) ** 1.3; // less and less light the higher up
+  for (let k = 0; k < 5; k++) sew(loop(-13.5 + k * (first + 13.5) / 5, FOOT, 0.075 * (1 - k / 5) ** 1.5 + 0.012), loop(-13.5 + (k + 1) * (first + 13.5) / 5, FOOT, 0.075 * (1 - (k + 1) / 5) ** 1.5 + 0.012)); // light from the ice spills a little on the floor
+  for (let k = 0; k < ROWS; k++) { const g0 = first + k * DEPTH, y = FOOT + (k + 1) * RISE; sew(loop(g0, y - RISE, glow(k) * 0.5), loop(g0, y, glow(k) * 1.5)); sew(loop(g0, y, glow(k)), loop(g0 + DEPTH, y, glow(k) * 0.35)); }
+  sew(loop(first + ROWS * DEPTH, FOOT + ROWS * RISE, 0.01), loop(first + 260, FOOT + ROWS * RISE + 120, 0));
+  const bowl = new THREE.BufferGeometry(); bowl.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bowl.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); bowl.setIndex(ix); scene.add(new THREE.Mesh(bowl, basic({ vertexColors: true, side: THREE.DoubleSide })));
+  // The crowd: everyone is two rounded shapes, a body and a head, leaning back so that they show from above as well
+  const ball = new THREE.CanvasTexture(canvas(32, 32, c => { c.fillStyle = '#fff'; c.beginPath(); c.arc(16, 16, 15, 0, 7); c.fill(); })), blob = new THREE.CanvasTexture(canvas(32, 32, c => { c.fillStyle = '#fff'; c.beginPath(); c.moveTo(1, 32); c.quadraticCurveTo(0, 7, 10, 3); c.quadraticCurveTo(16, 0, 22, 3); c.quadraticCurveTo(32, 7, 31, 32); c.closePath(); c.fill(); })), WEAR = ['#26406e', '#c9a21c', '#7d8794', '#a22a2e', '#1f2a3a', '#cfd4d9', '#33415a', '#4a5666', '#2c3542', '#8a6a3c'], FACE = ['#d8a988', '#a9785a', '#e3b698', '#74503a', '#3a2c22', '#b98f5c'];
+  const list = [[], []], put = (x, y, z, turn, w, h, c, k, round = 0) => list[round].push([x, y, z, turn, w, h, c, k]), rnd = Math.random;
+  for (let k = 0; k < ROWS; k++) {
+    const p = oval(first + (k + 0.45) * DEPTH), y = FOOT + (k + 1) * RISE, light = 0.17 * (1 - k / (ROWS + 2)) ** 1.5; let run = 0, next = rnd() * 3;
+    for (let i = 0; i < 36; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[(i + 1) % 36], l = Math.hypot(bx - ax, bz - az), turn = Math.atan2(-(bz - az), bx - ax);
+      for (; next < run + l; next += 2.55) { const t = (next - run) / l, x = ax + (bx - ax) * t, z = az + (bz - az) * t, stair = i % 9 === 8 && Math.abs(next - run - l / 2) < 3 || i % 9 === 4 && Math.abs(next - run - l / 2) < 2.4;
+        if (stair) { put(x, y + 0.15, z, turn, 2.5, 0.5, '#c8b48a', light * 0.6); continue; }
+        if (rnd() < 0.13) { put(x, y + 0.6, z, turn, 1.8, 1.6, '#2a3240', light * 0.8); continue; } // an empty seat
+        const w = 2.1 + rnd() * 0.4, sway = (rnd() - 0.5) * 0.5; put(x + sway, y + 1.1 + rnd() * 0.3, z, turn, w, 2.4, WEAR[rnd() * WEAR.length | 0], light * (0.7 + rnd() * 0.5)); { const tall = rnd() * 0.3, hair = rnd() < 0.6; put(x + sway, y + 2.62 + tall, z, turn, 1.12, 1.28, FACE[rnd() * FACE.length | 0], light * (0.75 + rnd() * 0.5), 1); if (hair) put(x + sway, y + 2.95 + tall, z, turn, 1.2, 0.8, ['#1a1410', '#3a2a1c', '#6b5030', '#26406e', '#c9a21c', '#15181d'][rnd() * 6 | 0], light, 1); }
+        if (rnd() < 0.022) put(x + 0.6, y + 1.8, z, turn, 0.4, 0.5, '#bcd8ff', 0.6); } // a phone
+      run += l; } }
+  const at = new THREE.Object3D(); at.rotation.order = 'YXZ';
+  list.forEach((all, round) => {
+    const crowd = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0, round * 0.12), basic({ map: round ? ball : blob, alphaTest: 0.5, side: THREE.DoubleSide }), all.length);
+    all.forEach(([x, y, z, turn, w, h, c, k], i) => { at.position.set(x, y, z); at.rotation.set(-0.6, turn, 0); at.scale.set(w, h, 1); at.updateMatrix(); crowd.setMatrixAt(i, at.matrix); crowd.setColorAt(i, tint.set(c).multiplyScalar(k)); });
+    crowd.frustumCulled = false; scene.add(crowd);
+  });
+}
+
 export function createView(el, g) {
   const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, stencil: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-  const scene = new THREE.Scene(); scene.background = new THREE.Color('#2a1408');
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.42;
-  const sun = new THREE.DirectionalLight('#fff0d8', 2.0); sun.position.set(-34, 74, -26); sun.castShadow = true;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#030406');
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(arena(), 0.012, 0.1, 200).texture; scene.environmentIntensity = 0.62;
+  const sun = new THREE.DirectionalLight('#f3f6ff', 1.75); sun.position.set(-34, 74, -26); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 10, far: 170 }); scene.add(sun);
   const add = (geo, mat, x = 0, y = 0, z = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m; };
@@ -152,24 +183,19 @@ export function createView(el, g) {
       }
     }
     const lid = new THREE.Mesh(mergeGeometries(lids).translate(0, 0.02, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp })); lid.renderOrder = -10; scene.add(lid);
-    add(mergeGeometries(cuts), inside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide })), 0, 0, 0, false); }
+    add(mergeGeometries(cuts), inside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, envMapIntensity: 0.3, side: THREE.DoubleSide })), 0, 0, 0, false); }
 
   // Table, housing and boards
-  const top = add(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ ...woodTexture(), roughness: 0.55 }), 0, -7, 0, false); top.rotation.x = -Math.PI / 2;
+  stands(scene);
   add(ring(0.1, 2.2, 5.9), std('#14181d', 0.42), 0, -6.5, 0);
   // Under the see-through ice there is a white floor, with everything mirrored above it: that is the reflection.
   const under = new THREE.Mesh(new THREE.ShapeGeometry(shapeOf(outline(0.6)), 1).rotateX(-Math.PI / 2), outside(new THREE.MeshBasicMaterial({ color: '#dfe8ee' }))); under.position.y = -6.9; scene.add(under);
   const iceGeo = new THREE.ShapeGeometry(shapeOf(outline(0.1)), 1); iceGeo.rotateX(-Math.PI / 2);
   { const p = iceGeo.attributes.position, uv = iceGeo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / W + 0.5, 0.5 - p.getZ(i) / L); }
-  { // The table is darker close to the game standing on it
-    const N = 7, pos = [], col = [], ix = []; for (let k = 0; k <= N; k++) outline(1.8 + 13 * k / N, 8).forEach(([x, z]) => { pos.push(x, 0, z); col.push(0.05, 0.02, 0, 0.5 * (1 - k / N) ** 2.4); }); const n = pos.length / 3 / (N + 1);
-    for (let k = 0; k < N; k++) for (let i = 0; i < n; i++) { const a = k * n + i, b = k * n + (i + 1) % n; ix.push(a, a + n, b, b, a + n, b + n); }
-    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); q.setIndex(ix); const m = new THREE.Mesh(q, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.position.y = -6.9; m.renderOrder = -5; scene.add(m);
-  }
-  const worn = scratches(), ice = add(iceGeo, outside(new THREE.MeshPhysicalMaterial({ normalMap: worn, normalScale: new THREE.Vector2(0.55, 0.55), clearcoatNormalMap: worn, clearcoatNormalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.12, envMapIntensity: 0.35, transparent: true, opacity: 0.84 })), 0, 0.02, 0, false); ice.renderOrder = -2;
+  const worn = scratches(), ice = add(iceGeo, outside(new THREE.MeshPhysicalMaterial({ normalMap: worn, normalScale: new THREE.Vector2(0.55, 0.55), clearcoatNormalMap: worn, clearcoatNormalScale: new THREE.Vector2(0.14, 0.14), roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.07, envMapIntensity: 0.62, transparent: true, opacity: 0.84 })), 0, 0.02, 0, false); ice.renderOrder = -2;
   worn.repeat.set(2.4, 4.5);
   add(ring(0, 1.5, 2.3), std('#f5f6f4', 0.35), 0, -0.3, 0); add(ring(-0.12, 0.3, 0.55), std('#f6c500', 0.4), 0, 0, 0, false);
-  add(ring(-0.05, 1.7, 0.32), std('#b3121f', 0.45, 0, { envMapIntensity: 0.4 }), 0, 2, 0);
+  add(ring(-0.05, 1.7, 0.32), std('#b3121f', 0.45, 0, { envMapIntensity: 0.25 }), 0, 2, 0);
   // Clear plastic round both ends, leaning out a little and sloping away along the sides
   const glassM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying vec3 n, e; varying vec2 u; void main() { u = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -p.xyz; gl_Position = projectionMatrix * p; }',
     fragmentShader: `varying vec3 n, e; varying vec2 u; void main() {
@@ -205,7 +231,7 @@ export function createView(el, g) {
     line(across.slice(2, -2).map(u => P3(u * GOAL_HALF, H, high(u) * 0.5)), 0.085, 40, 5); return mergeGeometries(parts);
   })();
   for (const s of [-1, 1]) {
-    const grp = new THREE.Group(), redM = new THREE.MeshPhysicalMaterial({ color: '#d5121f', roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.2 }), pipe = new THREE.Mesh(cage, redM); pipe.castShadow = pipe.receiveShadow = true; grp.add(pipe); frames.push(redM);
+    const grp = new THREE.Group(), redM = new THREE.MeshPhysicalMaterial({ color: '#d5121f', roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.1 }), pipe = new THREE.Mesh(cage, redM); pipe.castShadow = pipe.receiveShadow = true; grp.add(pipe); frames.push(redM);
     grp.position.z = s * GOAL_Z; grp.rotation.y = s < 0 ? Math.PI : 0; scene.add(grp);
     const im = new THREE.Mesh(cage, outside(new THREE.MeshBasicMaterial({ color: '#c0424b' }))); im.position.copy(grp.position); im.rotation.copy(grp.rotation); im.scale.y = -1; scene.add(im);
     const lm = std('#7a0f16', 0.25, 0, { emissive: '#ff1a1a', emissiveIntensity: 0 });
@@ -219,7 +245,7 @@ export function createView(el, g) {
     const q = new THREE.LatheGeometry(pr.map(([x, y]) => new THREE.Vector2(x, y)), 20); q.rotateX(Math.PI / 2); return q;
   })();
   const markG = new THREE.BoxGeometry(0.36, 0.2, 6); markG.translate(0, 1.25, 3.6);
-  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.3 }), mirror = outside(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' })), pegM = inside(std('#aeb6bc', 0.3, 0.9)), pegG = new THREE.CylinderGeometry(0.24, 0.24, DEEP, 10).translate(0, -DEEP / 2, 0), none = new THREE.BufferGeometry();
+  const plastic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.85, clearcoatRoughness: 0.12 }), mirror = outside(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#b9c4cc' })), pegM = inside(std('#aeb6bc', 0.3, 0.9)), pegG = new THREE.CylinderGeometry(0.24, 0.24, DEEP, 10).translate(0, -DEEP / 2, 0), none = new THREE.BufferGeometry();
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const edgeLight = { value: 1 }; // a pale line of light where a man curves away from you: it lifts dark shirts off the dark slots
   plastic.onBeforeCompile = s => { s.uniforms.edgeLight = edgeLight; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float metal; varying float vMetal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = metal;');
@@ -251,7 +277,7 @@ export function createView(el, g) {
       q.kn.color.set(T.shirt); q.mk.color.set(T.trim);
     });
   }
-  const puck = add(new THREE.CylinderGeometry(PUCK_R, PUCK_R, 0.75, 28), std('#101214', 0.55));
+  const puck = add(new THREE.CylinderGeometry(PUCK_R, PUCK_R, 0.75, 28), std('#101214', 0.5, 0, { envMapIntensity: 0.6 }));
   const puckIm = new THREE.Mesh(puck.geometry, outside(new THREE.MeshBasicMaterial({ color: '#5a646b' }))); scene.add(puckIm);
   // Marks painted on the ice: a ring with a dark edge, so it shows on white ice, dark slots and the logo alike.
   // Part of the ring can be in a second colour: that is the warning, or the progress when winning the puck.
@@ -311,7 +337,7 @@ export function createView(el, g) {
   // Steep enough that a man doesn't hide the puck in front of him. The near handles run off the screen, under the thumb.
   const cam = new THREE.PerspectiveCamera(20, 1, 10, 900), v = new THREE.Vector3();
   // On a phone that can't keep up, draw less: fewer pixels first, then simpler shadows, then none.
-  const EASY = [[2, 2048, 1], [1.5, 2048, 2], [1.2, 1024, 3], [1, 0, 0]]; let easy = 0, drawn = 0; const dressed = [[ice.material, { normalMap: worn, clearcoatNormalMap: worn }], [top.material, { normalMap: top.material.normalMap }]]; renderer.shadowMap.autoUpdate = false;
+  const EASY = [[2, 2048, 1], [1.5, 2048, 2], [1.2, 1024, 3], [1, 0, 0]]; let easy = 0, drawn = 0; const dressed = [[ice.material, { normalMap: worn, clearcoatNormalMap: worn }]]; renderer.shadowMap.autoUpdate = false;
   function lighten(n) {
     n = Math.max(0, Math.min(EASY.length - 1, n)); if (n === easy) return false; easy = n; const size = EASY[n][1]; sun.castShadow = !!size; if (size && size !== sun.shadow.mapSize.x) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     const fine = n < 2; edgeLight.value = fine ? 1 : 0; for (const [m, keys] of dressed) { let was = null; for (const k in keys) { was = m[k]; m[k] = fine ? keys[k] : null; } if (!!was !== fine) m.needsUpdate = true; } // the scratches and grain go with the first shadows
@@ -366,7 +392,7 @@ export function createView(el, g) {
   const nearest = (team, x, z) => { let b = null, bd = 1e9; for (const f of g.figs) if (f.team !== team) { const d = Math.hypot(f.x - x, f.z - z); if (d < bd) { bd = d; b = f; } } return b; };
   let flash = [0, 0], hope = 0, goalEnd = 0;
   return {
-    get easy() { return easy; }, lighten, get load() { return { triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }; }, fit, relabel, dress, burst, setAbove(on) { above = on; ice.material.clearcoat = on ? 0.03 : 0.3; ice.material.envMapIntensity = on ? 0.1 : 0.35; /* seen from straight above, the shine would bleach the ice */ }, cutTrail() { past.length = 0; },
+    get easy() { return easy; }, lighten, get load() { return { triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }; }, fit, relabel, dress, burst, setAbove(on) { above = on; ice.material.clearcoat = on ? 0.03 : 0.55; ice.material.envMapIntensity = on ? 0.2 : 0.62; /* seen from straight above, the shine would bleach the ice */ }, cutTrail() { past.length = 0; },
     shake(v) { if (!calm) shake = Math.max(shake, v); },
     jolt(f, v) { if (!calm) men[f.id].tv += v; }, // knocks him on his peg
     lunge(f) { const q = men[f.id]; q.hit = 0.3; q.force = 0.7; if (!calm) q.tv -= 7; }, // he throws himself forward
